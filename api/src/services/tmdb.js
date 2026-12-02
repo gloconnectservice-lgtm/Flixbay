@@ -1,14 +1,40 @@
 const BASE = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p';
 
+// Nettoie la valeur collée dans Render : espaces, retours à la ligne,
+// guillemets et préfixe "Bearer" éventuels sont retirés.
+function readToken() {
+  return (process.env.TMDB_TOKEN || '')
+    .replace(/^\s*["']?/, '')
+    .replace(/["']?\s*$/, '')
+    .replace(/^Bearer\s+/i, '')
+    .replace(/\s+/g, '');
+}
+
 async function tmdb(path, params = {}) {
+  const token = readToken();
+  if (!token) throw new Error('TMDB_TOKEN est vide ou absent dans Render');
+
   const url = new URL(BASE + path);
   url.searchParams.set('language', 'fr-FR');
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${process.env.TMDB_TOKEN}` }
-  });
-  if (!res.ok) throw new Error(`TMDB ${res.status}`);
+
+  // Jeton long (commence par eyJ) = "Read Access Token" -> en-tête Bearer.
+  // Clé courte = "API Key" -> paramètre api_key.
+  const headers = {};
+  if (token.startsWith('eyJ')) headers.Authorization = `Bearer ${token}`;
+  else url.searchParams.set('api_key', token);
+
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json()).status_message || ''; } catch {}
+    throw new Error(
+      `TMDB ${res.status} ${detail} (longueur du jeton: ${token.length}, type: ${
+        token.startsWith('eyJ') ? 'Read Access Token' : 'API Key'
+      })`
+    );
+  }
   return res.json();
 }
 
