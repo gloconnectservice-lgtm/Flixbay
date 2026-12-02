@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/settings.dart';
+
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(settingsProvider);
+    final usage = ref.watch(usageProvider);
+    final mb = usage / 1048576;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Réglages')),
+      body: ListView(children: [
+        SwitchListTile(
+          title: const Text('Mode éco-data'),
+          subtitle: const Text('Images légères pour économiser votre forfait'),
+          value: s.eco,
+          onChanged: ref.read(settingsProvider.notifier).setEco,
+        ),
+        ListTile(
+          title: const Text('Plafond hebdomadaire'),
+          subtitle: Text('${s.limitMb} Mo — alerte à 80 %'),
+        ),
+        Slider(
+          min: 50,
+          max: 1000,
+          divisions: 19,
+          value: s.limitMb.toDouble().clamp(50, 1000),
+          label: '${s.limitMb} Mo',
+          onChanged: (v) => ref.read(settingsProvider.notifier).setLimit(v.round()),
+        ),
+        ListTile(
+          title: const Text('Data utilisée cette semaine'),
+          subtitle: Text('${mb.toStringAsFixed(1)} Mo (catalogue uniquement)'),
+          trailing: TextButton(
+            onPressed: ref.read(usageProvider.notifier).reset,
+            child: const Text('Remettre à 0'),
+          ),
+        ),
+        const Divider(),
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'Ce produit utilise l\'API TMDB mais n\'est ni approuvé ni certifié par TMDB.',
+            style: TextStyle(fontSize: 12, color: Colors.white54),
+          ),
+        ),
+      ]),
+    );
+  }
+}
