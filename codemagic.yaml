@@ -1,0 +1,34 @@
+workflows:
+  flixbay-apk-test:
+    name: Flixbay - APK de test
+    max_build_duration: 40
+    instance_type: linux_x2
+    environment:
+      flutter: stable
+      vars:
+        # Remplacez par l'adresse de votre API Render, sans "/" final
+        API_URL: "https://REMPLACER.onrender.com"
+    scripts:
+      - name: Creer le projet Android
+        script: |
+          cd app
+          if [ ! -d android ]; then
+            flutter create --org com.flixbay --project-name moviebay --platforms android /tmp/scaffold
+            cp -r /tmp/scaffold/android ./android
+          fi
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q "android.permission.INTERNET" $MANIFEST || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $MANIFEST
+          sed -i 's#android:label="[^"]*"#android:label="Flixbay"#' $MANIFEST
+      - name: Installer les dependances
+        script: cd app && flutter pub get
+      - name: Generer les icones
+        script: cd app && dart run flutter_launcher_icons
+      - name: Construire les APK
+        script: cd app && flutter build apk --release --split-per-abi --dart-define=API_URL=$API_URL
+    artifacts:
+      - app/build/app/outputs/flutter-apk/*.apk
+    publishing:
+      email:
+        recipients:
+          - VOTRE_EMAIL@exemple.com
