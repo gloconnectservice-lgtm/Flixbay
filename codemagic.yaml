@@ -31,4 +31,4 @@ workflows:
     publishing:
       email:
         recipients:
-          - VOTRE_EMAIL@exemple.com
+          - gloconnectservice@gmail.com
