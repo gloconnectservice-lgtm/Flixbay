@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../models/title.dart';
 
 // Cache disque limité (400 images max, 30 jours)
-final imageCache = CacheManager(Config(
+final flixbayImageCache = CacheManager(Config(
   'moviebayImages',
   stalePeriod: const Duration(days: 30),
   maxNrOfCacheObjects: 400,
@@ -33,7 +33,7 @@ class Poster extends StatelessWidget {
                     )
                   : CachedNetworkImage(
                       imageUrl: item.poster!,
-                      cacheManager: imageCache,
+                      cacheManager: flixbayImageCache,
                       memCacheWidth: 300,
                       fit: BoxFit.cover,
                       width: double.infinity,
