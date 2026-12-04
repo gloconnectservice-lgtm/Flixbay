@@ -28,7 +28,7 @@ class SettingsScreen extends ConsumerWidget {
           min: 50,
           max: 1000,
           divisions: 19,
-          value: s.limitMb.toDouble().clamp(50, 1000),
+          value: s.limitMb.toDouble().clamp(50.0, 1000.0),
           label: '${s.limitMb} Mo',
           onChanged: (v) => ref.read(settingsProvider.notifier).setLimit(v.round()),
         ),
@@ -44,7 +44,7 @@ class SettingsScreen extends ConsumerWidget {
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Ce produit utilise l\'API TMDB mais n\'est ni approuvé ni certifié par TMDB.',
+            "Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.",
             style: TextStyle(fontSize: 12, color: Colors.white54),
           ),
         ),

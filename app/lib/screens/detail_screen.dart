@@ -34,7 +34,7 @@ class DetailScreen extends ConsumerWidget {
             if (d.backdrop != null)
               CachedNetworkImage(
                   imageUrl: d.backdrop!,
-                  cacheManager: imageCache,
+                  cacheManager: flixbayImageCache,
                   height: 190,
                   fit: BoxFit.cover),
             Padding(

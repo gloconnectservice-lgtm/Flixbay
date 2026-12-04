@@ -81,7 +81,7 @@ class _Hero extends StatelessWidget {
         if (item.poster != null)
           CachedNetworkImage(
             imageUrl: item.poster!,
-            cacheManager: imageCache,
+            cacheManager: flixbayImageCache,
             fit: BoxFit.cover,
             alignment: Alignment.topCenter,
             errorWidget: (_, __, ___) => const ColoredBox(color: kWine),
