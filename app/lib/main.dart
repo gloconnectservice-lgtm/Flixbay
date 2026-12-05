@@ -3,9 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'core/theme.dart';
+import 'screens/account_screen.dart';
+import 'screens/admin_screen.dart';
 import 'screens/detail_screen.dart';
-import 'screens/favorites_screen.dart';
+import 'screens/free_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/library_screen.dart';
+import 'screens/player_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 
@@ -21,6 +25,19 @@ final _router = GoRouter(routes: [
   GoRoute(
       path: '/title/:id',
       builder: (_, state) => DetailScreen(state.pathParameters['id']!)),
+  GoRoute(path: '/account', builder: (_, __) => const AccountScreen()),
+  GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
+  GoRoute(
+    path: '/player',
+    builder: (_, state) {
+      final m = state.extra as Map<String, dynamic>;
+      return PlayerScreen(
+        title: m['title'] as String,
+        source: m['source'] as String,
+        local: m['local'] as bool,
+      );
+    },
+  ),
 ]);
 
 class MoviebayApp extends StatelessWidget {
@@ -47,7 +64,8 @@ class _ShellState extends State<Shell> {
   static const _pages = [
     HomeScreen(),
     SearchScreen(),
-    FavoritesScreen(),
+    FreeScreen(),
+    LibraryScreen(),
     SettingsScreen(),
   ];
 
@@ -60,7 +78,8 @@ class _ShellState extends State<Shell> {
           destinations: const [
             NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Accueil'),
             NavigationDestination(icon: Icon(Icons.search), label: 'Recherche'),
-            NavigationDestination(icon: Icon(Icons.favorite_border), label: 'Favoris'),
+            NavigationDestination(icon: Icon(Icons.cloud_download_outlined), label: 'Gratuits'),
+            NavigationDestination(icon: Icon(Icons.video_library_outlined), label: 'Ma liste'),
             NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Réglages'),
           ],
         ),
