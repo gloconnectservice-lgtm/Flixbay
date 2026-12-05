@@ -24,6 +24,17 @@ workflows:
               s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
           s = re.sub(r'android:label="[^"]*"', 'android:label="Flixbay"', s, count=1)
           open(p, 'w', encoding='utf-8').write(s)
+          # Contournement d'un bogue de l'outil "lint" d'Android (NoSuchMethodError removeLast)
+          import os
+          for f in ['android/build.gradle.kts', 'android/build.gradle']:
+              if os.path.exists(f):
+                  g = open(f, encoding='utf-8').read()
+                  if 'lintVital' not in g:
+                      if f.endswith('.kts'):
+                          g += '\nsubprojects {\n    tasks.configureEach {\n        if (name.startsWith("lintVital")) { enabled = false }\n    }\n}\n'
+                      else:
+                          g += '\nsubprojects {\n    tasks.configureEach { task ->\n        if (task.name.startsWith("lintVital")) { task.enabled = false }\n    }\n}\n'
+                      open(f, 'w', encoding='utf-8').write(g)
           PY
       - name: Installer les dependances
         script: cd app && flutter pub get
