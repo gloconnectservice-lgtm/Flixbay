@@ -34,6 +34,27 @@ class TitleItem {
       {'movie': 'Film', 'tv': 'Série', 'manga': 'Manga'}[type] ?? type;
 }
 
+/// Un fichier vidéo téléchargeable (source légale : licence libre / domaine public).
+class MediaFile {
+  const MediaFile({required this.name, required this.size, required this.url});
+
+  final String name, url;
+  final int size;
+
+  factory MediaFile.fromJson(Map<String, dynamic> j) => MediaFile(
+        name: j['name'] ?? '',
+        size: (j['size'] ?? 0).toInt(),
+        url: j['url'] ?? '',
+      );
+
+  String get sizeLabel {
+    final mb = size / 1048576;
+    return mb >= 1024
+        ? '${(mb / 1024).toStringAsFixed(1)} Go'
+        : '${mb.toStringAsFixed(0)} Mo';
+  }
+}
+
 class TitleDetail {
   TitleDetail({
     required this.item,
@@ -46,6 +67,9 @@ class TitleDetail {
     this.chapters,
     this.volumes,
     this.status,
+    this.license = '',
+    this.creator = '',
+    this.files = const [],
   });
 
   final TitleItem item;
@@ -53,6 +77,8 @@ class TitleDetail {
   final List<String> genres;
   final String? backdrop, trailerKey, status;
   final int? runtime, seasons, chapters, volumes;
+  final String license, creator;
+  final List<MediaFile> files;
 
   factory TitleDetail.fromJson(Map<String, dynamic> j) => TitleDetail(
         item: TitleItem.fromJson(j),
@@ -65,6 +91,11 @@ class TitleDetail {
         chapters: j['chapters'],
         volumes: j['volumes'],
         status: j['status'],
+        license: j['license'] ?? '',
+        creator: j['creator'] ?? '',
+        files: (j['files'] as List? ?? [])
+            .map((e) => MediaFile.fromJson(e))
+            .toList(),
       );
 }
 
