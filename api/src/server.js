@@ -3,26 +3,31 @@ import compress from '@fastify/compress';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { initDb } from './db.js';
+import { ensureAdmin } from './auth.js';
 import catalog from './routes/catalog.js';
+import account from './routes/account.js';
 
 const app = Fastify({ logger: true });
 
 await app.register(compress, { global: true, encodings: ['br', 'gzip'] });
-await app.register(cors, { origin: true });
+await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'OPTIONS'] });
 await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
 
-// Cache HTTP côté client : évite de retélécharger inutilement
+// Cache HTTP côté client pour le catalogue uniquement (jamais pour les comptes)
 app.addHook('onSend', async (req, reply) => {
-  if (req.method === 'GET' && reply.statusCode === 200) {
+  if (req.method === 'GET' && reply.statusCode === 200 && !req.url.startsWith('/api/me') && !req.url.startsWith('/api/admin')) {
     reply.header('Cache-Control', 'public, max-age=600');
   }
 });
 
 app.setErrorHandler((err, req, reply) => {
   req.log.error(err);
-  reply.code(err.statusCode || 502).send({ error: 'Service momentanément indisponible' });
+  const code = err.statusCode && err.statusCode < 500 ? err.statusCode : 502;
+  reply.code(code).send({ error: code === 429 ? 'Trop de tentatives, réessayez dans une minute.' : 'Service momentanément indisponible' });
 });
 
 await initDb();
+await ensureAdmin(app.log);
 await app.register(catalog);
+await app.register(account);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
