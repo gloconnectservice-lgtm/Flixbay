@@ -1,5 +1,6 @@
 import * as tmdb from '../services/tmdb.js';
 import * as ani from '../services/anilist.js';
+import * as archive from '../services/archive.js';
 import { cached } from '../db.js';
 
 const H = 3600;
@@ -34,7 +35,13 @@ export default async function routes(app) {
     return { results: [...video, ...manga] };
   });
 
-  // Fiche détail : id = tmdb:movie:123 | tmdb:tv:456 | anilist:789
+  // Films gratuits et légaux (domaine public / licences libres)
+  app.get('/api/free', async (req) => {
+    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
+    return { results: await cached(`free:${q}`, 12 * H, () => archive.searchFree(q)) };
+  });
+
+  // Fiche détail : id = tmdb:movie:123 | tmdb:tv:456 | anilist:789 | archive:identifiant
   app.get('/api/title/:id', async (req, reply) => {
     const parts = req.params.id.split(':');
     const e = eco(req);
@@ -43,6 +50,9 @@ export default async function routes(app) {
     }
     if (parts[0] === 'anilist' && /^\d+$/.test(parts[1])) {
       return cached(`d:${req.params.id}`, 24 * H, () => ani.mangaDetail(parts[1]));
+    }
+    if (parts[0] === 'archive' && /^[A-Za-z0-9._-]+$/.test(parts[1] || '')) {
+      return cached(`d:${req.params.id}`, 24 * H, () => archive.archiveDetail(parts[1]));
     }
     return reply.code(400).send({ error: 'id invalide' });
   });
