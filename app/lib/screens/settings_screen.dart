@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../providers/session.dart';
 import '../providers/settings.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -14,6 +16,16 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Réglages')),
       body: ListView(children: [
+        ListTile(
+          leading: const Icon(Icons.account_circle_outlined),
+          title: Text(ref.watch(sessionProvider)?.email ?? 'Se connecter'),
+          subtitle: Text(ref.watch(sessionProvider) == null
+              ? 'Sauvegardez vos favoris sur tous vos appareils'
+              : 'Mon compte'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.push('/account'),
+        ),
+        const Divider(),
         SwitchListTile(
           title: const Text('Mode éco-data'),
           subtitle: const Text('Images légères pour économiser votre forfait'),
