@@ -7,8 +7,8 @@ class ApiClient {
   ApiClient(this.eco, this.onBytes)
       : _dio = Dio(BaseOptions(
           baseUrl: apiBaseUrl,
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 20),
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 45),
           responseType: ResponseType.plain,
         ));
 
@@ -29,6 +29,12 @@ class ApiClient {
 
   Future<List<TitleItem>> search(String q) async {
     final j = await _get('/api/search', {'q': q});
+    return (j['results'] as List).map((e) => TitleItem.fromJson(e)).toList();
+  }
+
+  /// Films gratuits et légaux (domaine public / licences libres).
+  Future<List<TitleItem>> free(String q) async {
+    final j = await _get('/api/free', {'q': q});
     return (j['results'] as List).map((e) => TitleItem.fromJson(e)).toList();
   }
 
