@@ -6,6 +6,7 @@ import { initDb } from './db.js';
 import { ensureAdmin } from './auth.js';
 import catalog from './routes/catalog.js';
 import account from './routes/account.js';
+import legal from './routes/legal.js';
 
 const app = Fastify({ logger: true });
 
@@ -30,4 +31,5 @@ await initDb();
 await ensureAdmin(app.log);
 await app.register(catalog);
 await app.register(account);
+await app.register(legal);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
