@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../core/config.dart';
 import '../providers/session.dart';
 import '../providers/settings.dart';
 
@@ -53,6 +55,18 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
         const Divider(),
+        ListTile(
+          leading: const Icon(Icons.privacy_tip_outlined),
+          title: const Text('Politique de confidentialité'),
+          onTap: () => launchUrl(Uri.parse('$apiBaseUrl/privacy'),
+              mode: LaunchMode.externalApplication),
+        ),
+        ListTile(
+          leading: const Icon(Icons.description_outlined),
+          title: const Text('Conditions d’utilisation'),
+          onTap: () => launchUrl(Uri.parse('$apiBaseUrl/terms'),
+              mode: LaunchMode.externalApplication),
+        ),
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(
