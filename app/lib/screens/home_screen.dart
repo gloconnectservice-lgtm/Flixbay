@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
 import '../models/title.dart';
-import '../providers/data.dart';
+import '../providers/feed.dart';
 import '../providers/settings.dart';
 import '../widgets/logo.dart';
 import '../widgets/poster.dart';
@@ -14,7 +14,7 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final home = ref.watch(homeProvider);
+    final feed = ref.watch(feedProvider);
     final usage = ref.watch(usageProvider);
     final limit = ref.watch(settingsProvider.select((s) => s.limitMb));
     final mb = usage / 1048576;
@@ -38,8 +38,8 @@ class HomeScreen extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async => ref.refresh(homeProvider.future),
-        child: home.when(
+        onRefresh: () => ref.read(feedProvider.notifier).refresh(),
+        child: feed.when(
           loading: () => const Center(child: CircularProgressIndicator(color: kRed)),
           error: (e, _) => ListView(children: const [
             SizedBox(height: 160),
@@ -49,26 +49,34 @@ class HomeScreen extends ConsumerWidget {
                 child: Text('Connexion indisponible.\nTirez pour réessayer.',
                     textAlign: TextAlign.center)),
           ]),
-          data: (d) => ListView(padding: EdgeInsets.zero, children: [
-            if (d.movies.isNotEmpty) _Hero(d.movies.first),
-            if (warn)
-              Container(
-                color: kDeepRed,
-                padding: const EdgeInsets.all(10),
-                child: Text('Vous approchez de votre plafond de $limit Mo cette semaine.'),
-              ),
-            _Row('Films du moment', d.movies.skip(1).toList()),
-            _Row('Séries du moment', d.series),
-            _Row('Mangas du moment', d.manga),
-            const SizedBox(height: 24),
-          ]),
+          data: (d) {
+            final sections = d.sections;
+            final hero = sections.isNotEmpty && sections.first.items.isNotEmpty
+                ? sections.first.items.first
+                : null;
+            return ListView(padding: EdgeInsets.zero, children: [
+              if (hero != null) _Hero(hero),
+              if (warn)
+                Container(
+                  color: kDeepRed,
+                  padding: const EdgeInsets.all(10),
+                  child: Text('Vous approchez de votre plafond de $limit Mo cette semaine.'),
+                ),
+              for (var i = 0; i < sections.length; i++)
+                _Row(
+                  sections[i].title,
+                  i == 0 ? sections[i].items.skip(1).toList() : sections[i].items,
+                ),
+              const SizedBox(height: 24),
+            ]);
+          },
         ),
       ),
     );
   }
 }
 
-// Bandeau vedette façon plateforme de streaming
+// Bandeau vedette
 class _Hero extends StatelessWidget {
   const _Hero(this.item);
   final TitleItem item;
@@ -103,8 +111,11 @@ class _Hero extends StatelessWidget {
           right: 16,
           bottom: 16,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${item.typeLabel} • ${item.year}',
-                style: const TextStyle(color: Colors.white70)),
+            Row(children: [
+              Text('${item.typeLabel} • ${item.year}',
+                  style: const TextStyle(color: Colors.white70)),
+              if (item.isNew) ...[const SizedBox(width: 8), const NewBadge()],
+            ]),
             const SizedBox(height: 4),
             Text(item.title,
                 maxLines: 2,

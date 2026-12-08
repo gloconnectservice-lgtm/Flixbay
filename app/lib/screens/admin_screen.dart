@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
 import '../providers/session.dart';
 
@@ -34,15 +35,23 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           }
           return ListView(
             padding: const EdgeInsets.all(20),
-            children: const [
-              ListTile(
+            children: [
+              const ListTile(
                 leading: Icon(Icons.verified_user, color: kRed),
                 title: Text('Accès administrateur confirmé'),
                 subtitle: Text('Le serveur a validé votre identité.'),
               ),
-              SizedBox(height: 12),
-              Text(
-                'La publication de vidéos et de mangas sera ajoutée ici à la prochaine étape.',
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.link),
+                title: const Text('Sources de contenu'),
+                subtitle: const Text('Ajouter et gérer les sources officielles de la recherche'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/admin/sources'),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'La publication de vos propres vidéos et mangas arrivera avec le stockage R2.',
                 style: TextStyle(color: Colors.white70),
               ),
             ],

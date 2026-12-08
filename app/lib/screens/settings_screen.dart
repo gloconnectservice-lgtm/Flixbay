@@ -47,6 +47,23 @@ class SettingsScreen extends ConsumerWidget {
           onChanged: (v) => ref.read(settingsProvider.notifier).setLimit(v.round()),
         ),
         ListTile(
+          title: const Text('Actualisation automatique'),
+          subtitle: const Text('Recharge le fil d’accueil de temps en temps'),
+          trailing: DropdownButton<int>(
+            value: const [0, 15, 30, 60].contains(s.autoRefreshMin) ? s.autoRefreshMin : 30,
+            underline: const SizedBox.shrink(),
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Jamais')),
+              DropdownMenuItem(value: 15, child: Text('15 min')),
+              DropdownMenuItem(value: 30, child: Text('30 min')),
+              DropdownMenuItem(value: 60, child: Text('1 h')),
+            ],
+            onChanged: (v) {
+              if (v != null) ref.read(settingsProvider.notifier).setAutoRefresh(v);
+            },
+          ),
+        ),
+        ListTile(
           title: const Text('Data utilisée cette semaine'),
           subtitle: Text('${mb.toStringAsFixed(1)} Mo (catalogue uniquement)'),
           trailing: TextButton(
