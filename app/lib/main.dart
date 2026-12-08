@@ -5,6 +5,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'core/theme.dart';
 import 'screens/account_screen.dart';
 import 'screens/admin_screen.dart';
+import 'screens/admin_sources_screen.dart';
 import 'screens/detail_screen.dart';
 import 'screens/free_screen.dart';
 import 'screens/home_screen.dart';
@@ -12,6 +13,7 @@ import 'screens/library_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/youtube_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +29,10 @@ final _router = GoRouter(routes: [
       builder: (_, state) => DetailScreen(state.pathParameters['id']!)),
   GoRoute(path: '/account', builder: (_, __) => const AccountScreen()),
   GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
+  GoRoute(path: '/admin/sources', builder: (_, __) => const AdminSourcesScreen()),
+  GoRoute(
+      path: '/yt/:id',
+      builder: (_, state) => YoutubeScreen(state.pathParameters['id']!)),
   GoRoute(
     path: '/player',
     builder: (_, state) {
