@@ -48,6 +48,7 @@ const slim = (type, eco) => (m) => ({
   type,
   title: m.title || m.name,
   year: (m.release_date || m.first_air_date || '').slice(0, 4),
+  date: m.release_date || m.first_air_date || '',
   rating: Math.round((m.vote_average || 0) * 10) / 10,
   poster: poster(m.poster_path, eco)
 });
@@ -77,4 +78,13 @@ export async function detail(type, id, eco) {
     backdrop: backdrop(d.backdrop_path, eco),
     trailerKey: trailer?.key || null
   };
+}
+
+// Liste générique TMDB (nouveautés, à l'affiche, découverte...). type = null : films et séries mélangés.
+export async function listOf(path, type, eco, page = 1, extra = {}) {
+  const d = await tmdb(path, { page: String(page), ...extra });
+  return d.results
+    .filter((r) => type || r.media_type === 'movie' || r.media_type === 'tv')
+    .slice(0, 20)
+    .map((r) => slim(type || r.media_type, eco)(r));
 }

@@ -5,6 +5,9 @@ const META = 'https://archive.org/metadata';
 // (BY, BY-SA, BY-ND) et domaine public (CC0, Public Domain Mark).
 const OK_LICENSE = /creativecommons\.org\/(licenses\/(by|by-sa|by-nd)\/|publicdomain\/)/i;
 
+// Formats vidéo acceptés (élargis : pas seulement mp4)
+const VIDEO_EXT = /\.(mp4|webm|mkv|avi|mov|m4v|ogv|wmv|flv|ts)$/i;
+
 const first = (v) => (Array.isArray(v) ? v[0] : v);
 
 function licenseLabel(url = '') {
@@ -36,14 +39,16 @@ const slim = (d) => ({
   title: first(d.title) || d.identifier,
   year: String(first(d.year) || ''),
   rating: 0,
-  poster: `https://archive.org/services/img/${d.identifier}`
+  poster: `https://archive.org/services/img/${d.identifier}`,
+  note: licenseLabel(first(d.licenseurl) || ''),
+  pop: Number(first(d.downloads)) || 0 // popularité : nombre de téléchargements
 });
 
 // Recherche de films libres de droits. Chaque résultat est vérifié :
 // sans licence autorisée explicite, il n'est PAS affiché.
-export async function searchFree(q) {
+export async function searchFree(q, collection = '') {
   const clean = (q || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
-  const base = `${clean ? `(${clean}) AND ` : ''}mediatype:movies`;
+  const base = `${clean ? `(${clean}) AND ` : ''}mediatype:movies${collection ? ` AND collection:(${collection})` : ''}`;
   let docs = await searchRaw(`${base} AND licenseurl:(*creativecommons*)`, 60);
   if (!docs.length) docs = await searchRaw(base, 100);
   return docs
@@ -63,7 +68,7 @@ export async function archiveDetail(identifier) {
   }
 
   const all = (j.files || [])
-    .filter((f) => /\.mp4$/i.test(f.name) && Number(f.size) > 5 * 1024 * 1024)
+    .filter((f) => VIDEO_EXT.test(f.name) && Number(f.size) > 5 * 1024 * 1024)
     .map((f) => ({
       name: f.name,
       size: Number(f.size),
@@ -94,5 +99,37 @@ export async function archiveDetail(identifier) {
     licenseUrl,
     creator: String(first(md.creator) || ''),
     files
+  };
+}
+
+// Sélections affichées en premier dans l'onglet « Gratuits ».
+// Les films les plus téléchargés d'abord (tri par popularité), licences libres uniquement.
+const FREE_SECTIONS = [
+  { key: 'une', title: 'À la une', subject: '' },
+  { key: 'action', title: 'Action et aventure', subject: 'action OR adventure' },
+  { key: 'scifi', title: 'Science-fiction', subject: '"science fiction" OR sci-fi' },
+  { key: 'suspense', title: 'Horreur et suspense', subject: 'horror OR thriller OR mystery' },
+  { key: 'comedie', title: 'Comédie', subject: 'comedy' },
+  { key: 'animation', title: 'Animation', subject: 'animation OR cartoon' },
+  { key: 'nature', title: 'Nature et animaux', subject: 'wildlife OR nature OR animals OR ocean' },
+  { key: 'espace', title: 'Espace et sciences', subject: 'space OR astronomy OR science' },
+  { key: 'docu', title: 'Documentaires', subject: 'documentary' },
+  { key: 'histoire', title: 'Histoire', subject: 'history OR historical' },
+  { key: 'muets', title: 'Classiques du cinéma muet', subject: '"silent film"' }
+];
+
+async function sectionItems(sec) {
+  const base = `mediatype:movies${sec.subject ? ` AND subject:(${sec.subject})` : ''}`;
+  let docs = await searchRaw(`${base} AND licenseurl:(*creativecommons*)`, 60);
+  if (!docs.length) docs = await searchRaw(base, 100);
+  return docs.filter((d) => OK_LICENSE.test(first(d.licenseurl) || '')).slice(0, 10).map(slim);
+}
+
+export async function freeHome() {
+  const res = await Promise.allSettled(
+    FREE_SECTIONS.map(async (s) => ({ key: s.key, title: s.title, items: await sectionItems(s) }))
+  );
+  return {
+    sections: res.filter((r) => r.status === 'fulfilled' && r.value.items.length).map((r) => r.value)
   };
 }

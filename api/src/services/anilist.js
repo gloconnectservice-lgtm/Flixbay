@@ -17,22 +17,25 @@ const slim = (m) => ({
   type: 'manga',
   title: m.title.romaji || m.title.english,
   year: m.startDate?.year ? String(m.startDate.year) : '',
+  date: m.startDate?.year
+    ? `${m.startDate.year}-${String(m.startDate.month || 1).padStart(2, '0')}-${String(m.startDate.day || 1).padStart(2, '0')}`
+    : '',
   rating: m.averageScore ? m.averageScore / 10 : 0,
   poster: m.coverImage?.medium || null
 });
 
-const FIELDS = `id title { romaji english } startDate { year } averageScore coverImage { medium large }`;
+const FIELDS = `id title { romaji english } startDate { year month day } averageScore coverImage { medium large }`;
 
 export async function trendingManga() {
   const d = await gql(
-    `query { Page(perPage: 20) { media(type: MANGA, sort: TRENDING_DESC) { ${FIELDS} } } }`
+    `query { Page(perPage: 20) { media(type: MANGA, isAdult: false, sort: TRENDING_DESC) { ${FIELDS} } } }`
   );
   return d.Page.media.map(slim);
 }
 
 export async function searchManga(q) {
   const d = await gql(
-    `query($q: String) { Page(perPage: 20) { media(type: MANGA, search: $q) { ${FIELDS} } } }`,
+    `query($q: String) { Page(perPage: 20) { media(type: MANGA, isAdult: false, search: $q) { ${FIELDS} } } }`,
     { q }
   );
   return d.Page.media.map(slim);
@@ -69,4 +72,16 @@ export async function airingSchedule() {
     airingAt: s.airingAt,
     poster: s.media.coverImage?.medium || null
   }));
+}
+
+// Mangas récemment sortis, du plus récent au plus ancien
+export async function newManga(page = 1) {
+  const now = new Date();
+  const today = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  const d = await gql(
+    `query($page: Int, $now: FuzzyDateInt) { Page(page: $page, perPage: 20) {
+      media(type: MANGA, isAdult: false, status: RELEASING, sort: START_DATE_DESC, startDate_lesser: $now) { ${FIELDS} } } }`,
+    { page, now: today }
+  );
+  return d.Page.media.map(slim);
 }
