@@ -6,11 +6,14 @@ class TitleItem {
     required this.year,
     required this.rating,
     this.poster,
+    this.note,
+    this.isNew = false,
   });
 
   final String id, type, title, year;
   final double rating;
-  final String? poster;
+  final String? poster, note; // note : licence ou mention courte
+  final bool isNew; // pastille « Nouveau »
 
   factory TitleItem.fromJson(Map<String, dynamic> j) => TitleItem(
         id: j['id'],
@@ -19,6 +22,8 @@ class TitleItem {
         year: j['year']?.toString() ?? '',
         rating: (j['rating'] ?? 0).toDouble(),
         poster: j['poster'],
+        note: j['note'],
+        isNew: j['isNew'] == true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -28,6 +33,8 @@ class TitleItem {
         'year': year,
         'rating': rating,
         'poster': poster,
+        'note': note,
+        'isNew': isNew,
       };
 
   String get typeLabel =>
@@ -114,4 +121,78 @@ class HomeData {
         'series': series.map((e) => e.toJson()).toList(),
         'manga': manga.map((e) => e.toJson()).toList(),
       };
+}
+
+
+/// Une rangée du fil d'accueil (nouveaux films, tendances...).
+class FeedSection {
+  FeedSection(this.key, this.title, this.items);
+  final String key, title;
+  final List<TitleItem> items;
+
+  factory FeedSection.fromJson(Map<String, dynamic> j) => FeedSection(
+        j['key'] ?? '',
+        j['title'] ?? '',
+        (j['items'] as List? ?? []).map((e) => TitleItem.fromJson(e)).toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'key': key,
+        'title': title,
+        'items': items.map((e) => e.toJson()).toList(),
+      };
+}
+
+class FeedData {
+  FeedData(this.sections);
+  final List<FeedSection> sections;
+
+  factory FeedData.fromJson(Map<String, dynamic> j) => FeedData(
+        (j['sections'] as List? ?? []).map((e) => FeedSection.fromJson(e)).toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sections': sections.map((e) => e.toJson()).toList(),
+      };
+}
+
+
+/// Un résultat de la recherche unifiée (catalogue ou source légale).
+class SearchHit {
+  SearchHit({
+    required this.id,
+    required this.kind,
+    required this.title,
+    this.type,
+    this.year = '',
+    this.poster,
+    this.note = '',
+    this.downloadable = false,
+    this.files = const [],
+    this.streamUrl,
+    this.youtubeId,
+    this.detailId,
+  });
+
+  final String id, kind, title, year, note;
+  final String? type, poster, streamUrl, youtubeId, detailId;
+  final bool downloadable;
+  final List<MediaFile> files;
+
+  bool get isCatalog => kind == 'catalog';
+
+  factory SearchHit.fromJson(Map<String, dynamic> j) => SearchHit(
+        id: j['id'],
+        kind: j['kind'] ?? 'video',
+        title: j['title'] ?? '',
+        type: j['type'],
+        year: j['year']?.toString() ?? '',
+        poster: j['poster'],
+        note: j['note'] ?? '',
+        downloadable: j['downloadable'] == true,
+        files: (j['files'] as List? ?? []).map((e) => MediaFile.fromJson(e)).toList(),
+        streamUrl: j['streamUrl'],
+        youtubeId: j['youtubeId'],
+        detailId: j['detailId'],
+      );
 }
