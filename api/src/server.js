@@ -7,6 +7,8 @@ import { ensureAdmin } from './auth.js';
 import catalog from './routes/catalog.js';
 import account from './routes/account.js';
 import legal from './routes/legal.js';
+import feed from './routes/feed.js';
+import sources from './routes/sources.js';
 
 const app = Fastify({ logger: true });
 
@@ -24,7 +26,8 @@ app.addHook('onSend', async (req, reply) => {
 app.setErrorHandler((err, req, reply) => {
   req.log.error(err);
   const code = err.statusCode && err.statusCode < 500 ? err.statusCode : 502;
-  reply.code(code).send({ error: code === 429 ? 'Trop de tentatives, réessayez dans une minute.' : 'Service momentanément indisponible' });
+  const msg = err.expose ? err.message : code === 429 ? 'Trop de tentatives, réessayez dans une minute.' : 'Service momentanément indisponible';
+  reply.code(code).send({ error: msg });
 });
 
 await initDb();
@@ -32,4 +35,6 @@ await ensureAdmin(app.log);
 await app.register(catalog);
 await app.register(account);
 await app.register(legal);
+await app.register(feed);
+await app.register(sources);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
