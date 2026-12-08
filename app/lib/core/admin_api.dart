@@ -1,0 +1,72 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/session.dart';
+import 'config.dart';
+
+class AdminError implements Exception {
+  AdminError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Appels réservés à l'administrateur. Le serveur vérifie le rôle à chaque appel.
+class AdminApi {
+  AdminApi(this._token)
+      : _dio = Dio(BaseOptions(
+          baseUrl: apiBaseUrl,
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 40),
+          validateStatus: (s) => s != null && s < 500,
+        ));
+
+  final String _token;
+  final Dio _dio;
+
+  Options get _o => Options(headers: {'Authorization': 'Bearer $_token'});
+
+  dynamic _ok(Response r) {
+    final d = r.data;
+    if ((r.statusCode ?? 500) >= 400) {
+      throw AdminError(d is Map && d['error'] is String
+          ? d['error'] as String
+          : 'Erreur ${r.statusCode}');
+    }
+    return d;
+  }
+
+  List<Map<String, dynamic>> _list(dynamic raw) =>
+      (raw as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+  Future<List<Map<String, dynamic>>> types() async {
+    final d = _ok(await _dio.get('/api/admin/source-types', options: _o));
+    return _list(d['types']);
+  }
+
+  Future<List<Map<String, dynamic>>> sources() async {
+    final d = _ok(await _dio.get('/api/admin/sources', options: _o));
+    return _list(d['sources']);
+  }
+
+  Future<void> create(Map<String, dynamic> body) async {
+    _ok(await _dio.post('/api/admin/sources', data: body, options: _o));
+  }
+
+  Future<void> update(String id, Map<String, dynamic> body) async {
+    _ok(await _dio.patch('/api/admin/sources/$id', data: body, options: _o));
+  }
+
+  Future<void> remove(String id) async {
+    _ok(await _dio.delete('/api/admin/sources/$id', options: _o));
+  }
+
+  Future<Map<String, dynamic>> test(String id) async {
+    final d = _ok(await _dio.post('/api/admin/sources/$id/test', options: _o));
+    return Map<String, dynamic>.from(d['lastTest'] as Map);
+  }
+}
+
+final adminApiProvider = Provider<AdminApi?>((ref) {
+  final s = ref.watch(sessionProvider);
+  return s == null ? null : AdminApi(s.token);
+});

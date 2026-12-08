@@ -40,4 +40,20 @@ class ApiClient {
 
   Future<TitleDetail> detail(String id) async =>
       TitleDetail.fromJson(await _get('/api/title/$id'));
+
+  /// Fil d'accueil. force = true : le serveur recharge ses données (tirer pour actualiser).
+  Future<FeedData> feed({bool force = false}) async =>
+      FeedData.fromJson(await _get('/api/feed', {if (force) 'refresh': '1'}));
+
+  /// Sélections de l'onglet « Gratuits » (films libres de droits).
+  Future<List<FeedSection>> freeHome() async {
+    final j = await _get('/api/free/home');
+    return (j['sections'] as List).map((e) => FeedSection.fromJson(e)).toList();
+  }
+
+  /// Recherche unifiée : catalogue + toutes les sources légales activées.
+  Future<List<SearchHit>> searchAll(String q) async {
+    final j = await _get('/api/search/all', {'q': q});
+    return (j['hits'] as List).map((e) => SearchHit.fromJson(e)).toList();
+  }
 }

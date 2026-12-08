@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +6,20 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import '../providers/settings.dart';
 
+/// Gestionnaire de téléchargements : tout reste sur le téléphone (dossier de l'appli).
+/// Protocoles gérés : https et http. FTP, RTMP et RTSP ne sont pas téléchargeables
+/// ici : l'élément passe en « Échec » avec un message.
+/// Pause / reprise : le serveur doit accepter les requêtes « Range » (la plupart le font) ;
+/// sinon la reprise repart du début.
+
 enum DlStatus { queued, downloading, paused, done, error }
 
-String fmtMb(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)} Mo';
+/// Taille lisible : « 850 Mo », « 1.4 Go ».
+String fmtMb(int bytes) {
+  final mb = bytes / 1048576;
+  if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(1)} Go';
+  return '${mb.toStringAsFixed(mb >= 100 ? 0 : 1)} Mo';
+}
 
 class DownloadItem {
   DownloadItem({
@@ -16,22 +27,40 @@ class DownloadItem {
     required this.title,
     required this.url,
     required this.fileName,
-    required this.totalBytes,
+    this.totalBytes = 0,
     this.poster,
     this.received = 0,
     this.status = DlStatus.queued,
+    this.error,
   });
 
   final String id, title, url, fileName;
-  final String? poster;
-  final int totalBytes;
-  int received;
-  DlStatus status;
+  final String? poster, error;
+  final int totalBytes, received;
+  final DlStatus status;
 
-  double get progress =>
-      totalBytes <= 0 ? 0.0 : (received / totalBytes).clamp(0.0, 1.0).toDouble();
+  double get progress => totalBytes > 0 ? (received / totalBytes).clamp(0.0, 1.0) : 0;
 
-  Map<String, dynamic> toJson() => {
+  DownloadItem copyWith({
+    int? totalBytes,
+    int? received,
+    DlStatus? status,
+    String? error,
+    bool clearError = false,
+  }) =>
+      DownloadItem(
+        id: id,
+        title: title,
+        url: url,
+        fileName: fileName,
+        poster: poster,
+        totalBytes: totalBytes ?? this.totalBytes,
+        received: received ?? this.received,
+        status: status ?? this.status,
+        error: clearError ? null : (error ?? this.error),
+      );
+
+  Map<String, dynamic> toMap() => {
         'id': id,
         'title': title,
         'url': url,
@@ -40,164 +69,238 @@ class DownloadItem {
         'totalBytes': totalBytes,
         'received': received,
         'status': status.name,
+        'error': error,
       };
 
-  factory DownloadItem.fromJson(Map<String, dynamic> j) => DownloadItem(
-        id: j['id'],
-        title: j['title'] ?? '',
-        url: j['url'],
-        fileName: j['fileName'],
-        poster: j['poster'],
-        totalBytes: (j['totalBytes'] ?? 0).toInt(),
-        received: (j['received'] ?? 0).toInt(),
+  factory DownloadItem.fromMap(Map m) => DownloadItem(
+        id: m['id'] as String,
+        title: (m['title'] ?? '') as String,
+        url: (m['url'] ?? '') as String,
+        fileName: (m['fileName'] ?? 'fichier') as String,
+        poster: m['poster'] as String?,
+        totalBytes: (m['totalBytes'] ?? 0) as int,
+        received: (m['received'] ?? 0) as int,
         status: DlStatus.values.firstWhere(
-          (s) => s.name == j['status'],
-          orElse: () => DlStatus.paused,
+          (s) => s.name == m['status'],
+          orElse: () => DlStatus.error,
         ),
+        error: m['error'] as String?,
       );
 }
 
-/// Gestionnaire de téléchargements : reprise après coupure (en-tête Range),
-/// pause, suppression, comptage de la data consommée.
+Box get _box => Hive.box('app');
+
 class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
   DownloadsNotifier(this._ref) : super(_load());
 
   final Ref _ref;
   final Map<String, CancelToken> _tokens = {};
   final Dio _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 20),
-    receiveTimeout: const Duration(seconds: 60),
+    connectTimeout: const Duration(seconds: 15),
+    receiveTimeout: const Duration(seconds: 60), // délai entre deux morceaux reçus
+    followRedirects: true,
+    maxRedirects: 5,
+    headers: {'User-Agent': 'Flixbay/1.0'},
   ));
 
   static List<DownloadItem> _load() {
-    final raw = Hive.box('app').get('downloads');
-    if (raw == null) return [];
-    final list = (jsonDecode(raw) as List)
-        .map((e) => DownloadItem.fromJson(e))
-        .toList();
-    // Après un redémarrage de l'app, rien ne tourne : on met en pause.
-    for (final d in list) {
-      if (d.status == DlStatus.downloading || d.status == DlStatus.queued) {
-        d.status = DlStatus.paused;
+    final raw = _box.get('downloads');
+    if (raw is! List) return [];
+    return raw.whereType<Map>().map((m) {
+      final it = DownloadItem.fromMap(m);
+      // Interrompu par la fermeture de l'appli : mis en pause, on le reprend avec ▶.
+      if (it.status == DlStatus.downloading || it.status == DlStatus.queued) {
+        return it.copyWith(status: DlStatus.paused);
       }
-    }
-    return list;
+      return it;
+    }).toList();
   }
 
-  void _save() => Hive.box('app')
-      .put('downloads', jsonEncode(state.map((e) => e.toJson()).toList()));
+  void _save() => _box.put('downloads', state.map((e) => e.toMap()).toList());
 
-  void _refresh() {
-    state = [...state];
-    _save();
+  void _patch(String id, DownloadItem Function(DownloadItem) f) {
+    state = [for (final e in state) e.id == id ? f(e) : e];
   }
 
-  DownloadItem? byId(String id) {
-    for (final d in state) {
-      if (d.id == id) return d;
-    }
-    return null;
-  }
+  DownloadItem? _find(String id) => state.where((e) => e.id == id).firstOrNull;
 
-  Future<String> localPath(DownloadItem item) async {
+  static String _safeName(String name) => name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+
+  Future<Directory> _dir() async {
     final base = await getApplicationDocumentsDirectory();
     final dir = Directory('${base.path}/downloads');
     if (!await dir.exists()) await dir.create(recursive: true);
-    return '${dir.path}/${item.fileName}';
+    return dir;
   }
 
+  /// Chemin du fichier téléchargé (utilisé par le lecteur hors ligne).
+  Future<String> localPath(DownloadItem d) async => '${(await _dir()).path}/${_safeName(d.fileName)}';
+
+  /// Lance un téléchargement (ou le reprend s'il existe déjà).
   Future<void> start(DownloadItem item) async {
-    if (byId(item.id) == null) state = [...state, item];
+    final existing = _find(item.id);
+    if (existing != null) {
+      if (existing.status == DlStatus.paused || existing.status == DlStatus.error) {
+        await resume(item.id);
+      }
+      return; // déjà en cours ou terminé
+    }
+    state = [item.copyWith(status: DlStatus.queued, received: 0, clearError: true), ...state];
+    _save();
     await _run(item.id);
   }
 
-  Future<void> resume(String id) => _run(id);
-
-  void pause(String id) => _tokens[id]?.cancel('pause');
-
-  Future<void> remove(String id) async {
-    _tokens[id]?.cancel('remove');
-    final item = byId(id);
-    if (item != null) {
-      final f = File(await localPath(item));
-      if (await f.exists()) await f.delete();
-    }
-    state = state.where((d) => d.id != id).toList();
-    _save();
+  Future<void> resume(String id) async {
+    final it = _find(id);
+    if (it == null || it.status == DlStatus.downloading || it.status == DlStatus.done) return;
+    _patch(id, (e) => e.copyWith(status: DlStatus.queued, clearError: true));
+    await _run(id);
   }
 
-  Future<void> _run(String id, {bool retried = false}) async {
-    final item = byId(id);
-    if (item == null || _tokens.containsKey(id)) return;
+  void pause(String id) {
+    _tokens[id]?.cancel('pause');
+  }
 
-    final file = File(await localPath(item));
-    final existing = await file.exists() ? await file.length() : 0;
-    if (item.totalBytes > 0 && existing >= item.totalBytes) {
-      item.received = existing;
-      item.status = DlStatus.done;
-      _refresh();
+  Future<void> remove(String id) async {
+    final it = _find(id);
+    _tokens[id]?.cancel('suppression');
+    state = state.where((e) => e.id != id).toList();
+    _save();
+    if (it != null) {
+      try {
+        final path = await localPath(it);
+        for (final p in [path, '$path.part']) {
+          final f = File(p);
+          if (await f.exists()) await f.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Message lisible si l'adresse n'est pas téléchargeable, sinon null.
+  static String? _checkUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return 'Adresse invalide.';
+    switch (uri.scheme.toLowerCase()) {
+      case 'https':
+      case 'http':
+        return null;
+      case 'ftp':
+        return 'Le téléchargement FTP n’est pas pris en charge par cette version.';
+      case 'rtmp':
+      case 'rtsp':
+        return 'Flux en direct (${uri.scheme}) : lecture seulement, pas de téléchargement.';
+      default:
+        return 'Protocole « ${uri.scheme} » non pris en charge.';
+    }
+  }
+
+  static String _explain(DioException e) {
+    final code = e.response?.statusCode;
+    if (code != null) return 'Le serveur répond avec l’erreur $code.';
+    final detail = '${e.error ?? ''} ${e.message ?? ''}';
+    if (detail.contains('Cleartext')) {
+      return 'Lien http bloqué par Android. Mettez à jour l’appli ou utilisez un lien https.';
+    }
+    if (e.type == DioExceptionType.connectionTimeout || e.type == DioExceptionType.receiveTimeout) {
+      return 'Délai dépassé. Vérifiez votre connexion.';
+    }
+    return 'Connexion impossible. Réessayez.';
+  }
+
+  /// « bytes 100-999/1000 » -> 1000
+  static int _totalFromRange(String? header) {
+    final m = RegExp(r'/(\d+)$').firstMatch(header ?? '');
+    return m == null ? 0 : int.parse(m.group(1)!);
+  }
+
+  Future<void> _run(String id) async {
+    final item = _find(id);
+    if (item == null) return;
+
+    final bad = _checkUrl(item.url);
+    if (bad != null) {
+      _patch(id, (e) => e.copyWith(status: DlStatus.error, error: bad));
+      _save();
       return;
     }
 
     final token = CancelToken();
     _tokens[id] = token;
-    item.status = DlStatus.downloading;
-    item.received = existing;
-    _refresh();
+    _patch(id, (e) => e.copyWith(status: DlStatus.downloading, clearError: true));
 
-    var last = existing;
-    var pending = 0;
-    var lastUi = DateTime.now();
-    var restart = false;
-
+    IOSink? sink;
     try {
-      final resp = await _dio.download(
-        item.url,
-        file.path,
-        cancelToken: token,
-        deleteOnError: false,
-        fileAccessMode:
-            existing > 0 ? FileAccessMode.append : FileAccessMode.write,
-        options: Options(
-          headers: existing > 0
-              ? <String, dynamic>{'Range': 'bytes=$existing-'}
-              : <String, dynamic>{},
-        ),
-        onReceiveProgress: (rec, total) {
-          final now = existing + rec;
-          pending += now - last;
-          last = now;
-          item.received = now;
-          if (DateTime.now().difference(lastUi).inMilliseconds > 400) {
-            lastUi = DateTime.now();
-            _ref.read(usageProvider.notifier).add(pending);
-            pending = 0;
-            state = [...state];
-          }
-        },
-      );
-      if (existing > 0 && resp.statusCode == 200 && !retried) {
-        // Le serveur a ignoré la reprise : le fichier est corrompu, on recommence.
-        await file.delete();
-        item.received = 0;
-        restart = true;
-      } else {
-        item.status = DlStatus.done;
-        if (item.totalBytes > 0) item.received = item.totalBytes;
+      final path = await localPath(item);
+      final part = File('$path.part');
+      var offset = await part.exists() ? await part.length() : 0;
+
+      Response<ResponseBody> res = await _open(item.url, offset, token);
+      if (res.statusCode == 416) {
+        // Reprise impossible : on repart de zéro.
+        if (await part.exists()) await part.delete();
+        offset = 0;
+        res = await _open(item.url, 0, token);
       }
+      final resumed = res.statusCode == 206 && offset > 0;
+      if (!resumed) offset = 0; // le serveur renvoie tout le fichier
+
+      var total = resumed
+          ? _totalFromRange(res.headers.value('content-range'))
+          : int.tryParse(res.headers.value('content-length') ?? '') ?? 0;
+      if (total == 0) total = item.totalBytes;
+
+      var received = offset;
+      var lastUi = DateTime.fromMillisecondsSinceEpoch(0);
+      sink = part.openWrite(mode: resumed ? FileMode.append : FileMode.write);
+
+      await for (final chunk in res.data!.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        _ref.read(usageProvider.notifier).add(chunk.length); // compteur de data
+        final now = DateTime.now();
+        if (now.difference(lastUi).inMilliseconds >= 400) {
+          lastUi = now;
+          final r = received, t = total;
+          _patch(id, (e) => e.copyWith(received: r, totalBytes: t));
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      await part.rename(path);
+      final size = await File(path).length();
+      _patch(id, (e) => e.copyWith(status: DlStatus.done, received: size, totalBytes: size, clearError: true));
     } on DioException catch (e) {
-      item.status = CancelToken.isCancel(e) ? DlStatus.paused : DlStatus.error;
+      await sink?.close();
+      sink = null;
+      if (CancelToken.isCancel(e)) {
+        if (_find(id) != null) _patch(id, (x) => x.copyWith(status: DlStatus.paused));
+      } else {
+        _patch(id, (x) => x.copyWith(status: DlStatus.error, error: _explain(e)));
+      }
     } catch (_) {
-      item.status = DlStatus.error;
+      await sink?.close();
+      sink = null;
+      _patch(id, (x) => x.copyWith(status: DlStatus.error, error: 'Enregistrement impossible sur ce téléphone.'));
     } finally {
-      if (pending > 0) _ref.read(usageProvider.notifier).add(pending);
       _tokens.remove(id);
-      _refresh();
+      _save();
     }
-    if (restart) await _run(id, retried: true);
   }
+
+  Future<Response<ResponseBody>> _open(String url, int offset, CancelToken token) => _dio.get<ResponseBody>(
+        url,
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: offset > 0 ? {'Range': 'bytes=$offset-'} : null,
+          validateStatus: (s) => s != null && (s < 400 || s == 416),
+        ),
+      );
 }
 
-final downloadsProvider =
-    StateNotifierProvider<DownloadsNotifier, List<DownloadItem>>(
-        (ref) => DownloadsNotifier(ref));
+final downloadsProvider = StateNotifierProvider<DownloadsNotifier, List<DownloadItem>>(
+  (ref) => DownloadsNotifier(ref),
+);
