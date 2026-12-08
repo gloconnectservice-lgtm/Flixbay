@@ -1,0 +1,72 @@
+import * as tmdb from '../services/tmdb.js';
+import * as ani from '../services/anilist.js';
+import { getSources } from '../db.js';
+import { CONNECTORS, norm } from './connectors.js';
+import { withTimeout } from './safe.js';
+
+const catalogHit = (it) => ({
+  id: it.id, kind: 'catalog', type: it.type, title: it.title, year: it.year || '',
+  poster: it.poster || null, note: '', downloadable: false, files: [], streamUrl: null,
+  youtubeId: null, detailId: null
+});
+
+// Met un résultat de connecteur au format public. Le nom de la source n'est jamais renvoyé.
+// Le téléchargement n'est offert que si la source l'autorise ET que le contenu a un fichier.
+const extOf = (f) => {
+  const n = String(f?.name || '').toLowerCase();
+  return n.includes('.') ? n.split('.').pop() : '';
+};
+
+function finalize(source, h) {
+  // Extensions autorisées pour cette source (liste vide = toutes)
+  const exts = Array.isArray(source.allowedExtensions) ? source.allowedExtensions : [];
+  const files = (Array.isArray(h.files) ? h.files : []).filter((f) => !exts.length || exts.includes(extOf(f)));
+  return {
+    id: `s:${source._id}:${h.ref}`,
+    kind: h.kind,
+    type: null,
+    title: h.title,
+    year: h.year || '',
+    poster: h.poster || null,
+    note: h.note || source.license || '',
+    downloadable: Boolean(source.downloadable && h.downloadable && (files.length || h.detailId)),
+    files,
+    streamUrl: h.streamUrl || null,
+    youtubeId: h.youtubeId || null,
+    detailId: h.detailId || null,
+    pop: Number(h.pop) || 0
+  };
+}
+
+const rank = (h) =>
+  h.downloadable ? 0 : h.streamUrl || h.files.length || h.youtubeId || h.detailId ? 1 : 2;
+
+// Recherche unique : catalogue + toutes les sources activées, en parallèle.
+export async function searchAll(q, eco) {
+  const sources = await getSources().find({ enabled: true }).toArray();
+  const jobs = [
+    withTimeout(tmdb.search(q, eco), 6000).then((l) => l.map(catalogHit)),
+    withTimeout(ani.searchManga(q), 6000).then((l) => l.map(catalogHit)),
+    ...sources.map((s) => {
+      const c = CONNECTORS[s.type];
+      if (!c) return Promise.resolve([]);
+      return withTimeout(c.search(s, q), 7000).then((l) => l.map((h) => finalize(s, h)));
+    })
+  ];
+  const settled = await Promise.allSettled(jobs);
+  const all = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+
+  // Téléchargeables d'abord, puis lisibles, puis fiches du catalogue
+  // puis les plus populaires d'abord (nombre de téléchargements)
+  all.sort((a, b) => rank(a) - rank(b) || (b.pop || 0) - (a.pop || 0));
+
+  const seen = new Set();
+  const hits = [];
+  for (const h of all) {
+    const key = h.kind === 'catalog' ? h.id : `${h.kind}|${norm(h.title)}|${h.year}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push(h);
+  }
+  return { hits: hits.slice(0, 80) };
+}

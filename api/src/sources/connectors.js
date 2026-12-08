@@ -1,0 +1,525 @@
+import { XMLParser } from 'fast-xml-parser';
+import { searchFree } from '../services/archive.js';
+import { cached } from '../db.js';
+import { assertPublicHttps, assertAllowedUrl, allowedSchemes, safeFetchText, httpError } from './safe.js';
+
+// Chaque connecteur a la même forme :
+//   meta     : description pour le formulaire d'administration
+//   validate : vérifie la valeur saisie (lien, identifiant)
+//   search   : renvoie des résultats au format commun
+//              { ref, kind, title, year, poster, note, downloadable, files[], streamUrl, youtubeId, detailId }
+// Ajouter un nouveau type de source = ajouter un objet ici.
+
+const UA = 'Flixbay/1.0 (contact: gloconnectservice@gmail.com)';
+const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+const txt = (v) => (v == null ? '' : typeof v === 'object' ? String(v['#text'] ?? '') : String(v));
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const isHttps = (u) => typeof u === 'string' && u.startsWith('https://');
+// Protocole autorisé pour cette source (https toujours ; http, ftp, rtmp, rtsp si cochés par l'administrateur)
+const urlOk = (src, u) => {
+  try {
+    return allowedSchemes(src).has(new URL(String(u)).protocol.replace(':', ''));
+  } catch {
+    return false;
+  }
+};
+// Adresse téléchargeable par l'application : http(s) ou ftp. RTMP et RTSP sont des flux : lecture seule.
+const fileOk = (src, u) => urlOk(src, u) && /^(https?|ftp):/i.test(String(u));
+const yearOf = (d) => {
+  const t = Date.parse(d);
+  return Number.isFinite(t) ? String(new Date(t).getFullYear()) : '';
+};
+const matches = (q, ...fields) => {
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = norm(fields.join(' '));
+  return words.every((w) => hay.includes(w));
+};
+const ccLabel = (url) => {
+  const m = String(url || '').match(/licenses\/([a-z-]+)\/([\d.]+)/i);
+  if (m) return `CC ${m[1].toUpperCase()} ${m[2]}`;
+  return /publicdomain/i.test(url || '') ? 'Domaine public' : '';
+};
+const fileName = (url, fallback) => {
+  try {
+    const n = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+    return n ? n.slice(0, 120) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+async function getJson(url) {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(6000)
+  });
+  if (!res.ok) throw new Error(`La source répond avec l’erreur ${res.status}`);
+  return res.json();
+}
+
+// ---------- Internet Archive (licences libres uniquement) ----------
+const internetArchive = {
+  meta: { auto: true, label: 'Internet Archive', valueLabel: 'Collection (facultatif)', valueHint: 'ex. feature_films', valueRequired: false, env: [], streamOnly: false },
+  async validate(v) {
+    if (v && !/^[A-Za-z0-9._-]{1,100}$/.test(v)) throw httpError(400, 'Identifiant de collection invalide');
+    return v || '';
+  },
+  async search(source, q) {
+    const items = await searchFree(q, source.value || '');
+    return items.map((it) => ({
+      ref: it.id, kind: 'video', title: it.title, year: it.year, poster: it.poster,
+      note: it.note, downloadable: true, detailId: it.id, pop: it.pop
+    }));
+  }
+};
+
+// ---------- Wikimedia Commons (vidéos libres) ----------
+const commons = {
+  meta: { auto: true, label: 'Wikimedia Commons', valueLabel: 'Catégorie (facultatif)', valueHint: 'ex. Short films', valueRequired: false, env: [], streamOnly: false },
+  async validate(v) {
+    const c = String(v || '').replace(/^Category:/i, '').trim();
+    if (c && !/^[\p{L}\p{N} _,'()-]{1,120}$/u.test(c)) throw httpError(400, 'Nom de catégorie invalide');
+    return c;
+  },
+  async search(source, q) {
+    const term = [q, source.value ? `incategory:"${source.value}"` : '', 'filetype:video'].filter(Boolean).join(' ');
+    const u = new URL('https://commons.wikimedia.org/w/api.php');
+    const params = {
+      action: 'query', format: 'json', generator: 'search', gsrsearch: term, gsrnamespace: '6',
+      gsrlimit: '20', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '320',
+      iiextmetadatafilter: 'LicenseShortName'
+    };
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    const j = await getJson(u);
+    const pages = Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+    const out = [];
+    for (const pg of pages) {
+      const ii = pg.imageinfo?.[0];
+      if (!ii || !/^video\/(webm|mp4)/.test(ii.mime || '') || !isHttps(ii.url)) continue;
+      const license = ii.extmetadata?.LicenseShortName?.value || '';
+      if (/-NC/i.test(license)) continue; // usage commercial interdit : exclu
+      out.push({
+        ref: String(pg.pageid),
+        kind: 'video',
+        title: String(pg.title).replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' '),
+        year: '',
+        poster: isHttps(ii.thumburl) ? ii.thumburl : null,
+        note: license,
+        downloadable: true,
+        files: [{ name: fileName(ii.url, `${pg.pageid}.webm`), size: Number(ii.size) || 0, url: ii.url }],
+        streamUrl: ii.url
+      });
+    }
+    return out;
+  }
+};
+
+// ---------- Flux RSS / podcasts ----------
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', textNodeName: '#text' });
+
+async function loadRss(url) {
+  return cached(`rss:${url}`, 900, async () => {
+    const xml = await safeFetchText(url, { maxBytes: 5_000_000 });
+    const ch = parser.parse(xml)?.rss?.channel;
+    if (!ch) throw httpError(400, 'Flux RSS non reconnu');
+    const chImg = ch['itunes:image']?.['@_href'] || ch.image?.url || null;
+    return arr(ch.item)
+      .slice(0, 100)
+      .map((it) => {
+        const enc = arr(it.enclosure)[0];
+        return {
+          title: txt(it.title).slice(0, 200),
+          desc: txt(it.description).replace(/<[^>]+>/g, ' ').slice(0, 300),
+          year: yearOf(txt(it.pubDate)),
+          poster: it['itunes:image']?.['@_href'] || chImg,
+          url: enc?.['@_url'] || null,
+          type: String(enc?.['@_type'] || ''),
+          size: Number(enc?.['@_length']) || 0
+        };
+      })
+      .filter((i) => i.title);
+  });
+}
+
+const rss = {
+  meta: { auto: false, label: 'Flux RSS / podcast', valueLabel: 'Adresse du flux (https)', valueHint: 'https://exemple.com/flux.xml', valueRequired: true, env: [], streamOnly: false },
+  async validate(v) {
+    await assertPublicHttps(v);
+    return v;
+  },
+  async search(source, q) {
+    const items = await loadRss(source.value);
+    return items
+      .filter((i) => matches(q, i.title, i.desc))
+      .slice(0, 20)
+      .map((i, n) => {
+        const ok = fileOk(source, i.url);
+        return {
+          ref: `${n}-${i.title.slice(0, 24)}`,
+          kind: i.type.startsWith('video') ? 'video' : 'podcast',
+          title: i.title, year: i.year,
+          poster: isHttps(i.poster) ? i.poster : null,
+          note: source.license, downloadable: ok,
+          files: ok ? [{ name: fileName(i.url, 'episode.mp3'), size: i.size, url: i.url }] : [],
+          streamUrl: urlOk(source, i.url) ? i.url : null
+        };
+      });
+  }
+};
+
+// ---------- Catalogue partenaire (JSON au format Flixbay) ----------
+const partner = {
+  meta: { auto: false, label: 'Catalogue partenaire (JSON)', valueLabel: 'Adresse du catalogue (https)', valueHint: 'https://partenaire.com/flixbay.json', valueRequired: true, env: [], streamOnly: false },
+  async validate(v) {
+    await assertPublicHttps(v);
+    return v;
+  },
+  async search(source, q) {
+    const data = await cached(`partner:${source.value}`, 900, async () =>
+      JSON.parse(await safeFetchText(source.value, { maxBytes: 3_000_000 }))
+    );
+    return arr(data.items)
+      .slice(0, 300)
+      .filter((it) => it && matches(q, it.title, it.description))
+      .slice(0, 20)
+      .map((it, n) => {
+        const files = arr(it.files)
+          .filter((f) => f && fileOk(source, f.url))
+          .map((f) => ({ name: String(f.name || 'fichier').slice(0, 120), size: Number(f.size) || 0, url: f.url }));
+        return {
+          ref: String(it.id ?? n),
+          kind: ['video', 'audio', 'podcast'].includes(it.kind) ? it.kind : 'video',
+          title: String(it.title || '').slice(0, 200),
+          year: String(it.year || ''),
+          poster: isHttps(it.poster) ? it.poster : null,
+          note: String(it.license || source.license || '').slice(0, 100),
+          downloadable: it.downloadable === true && files.length > 0,
+          files,
+          streamUrl: urlOk(source, it.stream_url) ? it.stream_url : files[0]?.url || null
+        };
+      });
+  }
+};
+
+// ---------- Radios en direct (lecture seule) ----------
+const radio = {
+  meta: { auto: true, label: 'Radios en direct', valueLabel: 'Code pays (facultatif)', valueHint: 'ex. BJ, SN, CI', valueRequired: false, env: [], streamOnly: true },
+  async validate(v) {
+    const c = String(v || '').trim().toUpperCase();
+    if (c && !/^[A-Z]{2}$/.test(c)) throw httpError(400, 'Code pays sur 2 lettres');
+    return c;
+  },
+  async search(source, q) {
+    const u = new URL('https://de1.api.radio-browser.info/json/stations/search');
+    if (q) u.searchParams.set('name', q);
+    if (source.value) u.searchParams.set('countrycode', source.value);
+    u.searchParams.set('limit', '30');
+    u.searchParams.set('hidebroken', 'true');
+    u.searchParams.set('order', 'clickcount');
+    u.searchParams.set('reverse', 'true');
+    const list = await getJson(u);
+    return arr(list)
+      .filter((s) => isHttps(s.url_resolved))
+      .slice(0, 15)
+      .map((s) => ({
+        ref: String(s.stationuuid),
+        kind: 'radio',
+        title: String(s.name || '').trim().slice(0, 120),
+        year: '',
+        poster: isHttps(s.favicon) ? s.favicon : null,
+        note: [s.country, s.codec ? `${s.codec} ${s.bitrate || ''}k` : ''].filter(Boolean).join(' • '),
+        downloadable: false,
+        streamUrl: s.url_resolved
+      }));
+  }
+};
+
+// ---------- Jamendo (musique, clé requise) ----------
+const jamendo = {
+  meta: { auto: true, label: 'Jamendo (musique)', valueLabel: '', valueHint: '', valueRequired: false, env: ['JAMENDO_CLIENT_ID'], streamOnly: false },
+  async validate() {
+    return '';
+  },
+  async search(source, q) {
+    const id = process.env.JAMENDO_CLIENT_ID;
+    if (!id) throw httpError(400, 'Clé manquante : ajoutez JAMENDO_CLIENT_ID dans Render');
+    const u = new URL('https://api.jamendo.com/v3.0/tracks/');
+    u.searchParams.set('client_id', id);
+    u.searchParams.set('format', 'json');
+    u.searchParams.set('limit', '15');
+    u.searchParams.set('order', 'popularity_total');
+    u.searchParams.set('audiodlallowed', 'true');
+    if (q) u.searchParams.set('search', q);
+    const j = await getJson(u);
+    return arr(j.results)
+      .map((t) => {
+        const lic = String(t.license_ccurl || '');
+        if (/-nc/i.test(lic)) return null; // usage commercial interdit : exclu
+        const dl = isHttps(t.audiodownload) ? t.audiodownload : null;
+        return {
+          ref: String(t.id),
+          kind: 'audio',
+          title: `${t.name} — ${t.artist_name}`.slice(0, 200),
+          year: String(t.releasedate || '').slice(0, 4),
+          poster: isHttps(t.image) ? t.image : null,
+          note: ccLabel(lic),
+          downloadable: t.audiodownload_allowed === true && !!dl,
+          files: dl ? [{ name: `${t.id}.mp3`, size: 0, url: dl }] : [],
+          streamUrl: isHttps(t.audio) ? t.audio : null
+        };
+      })
+      .filter(Boolean);
+  }
+};
+
+// ---------- Chaîne YouTube (lecture seule, clé requise) ----------
+const youtube = {
+  meta: { auto: true, label: 'Chaîne YouTube (lecture seule)', valueLabel: 'Identifiant de chaîne (UC…)', valueHint: 'UCxxxxxxxxxxxxxxxxxxxxxx', valueRequired: true, env: ['YOUTUBE_API_KEY'], streamOnly: true },
+  async validate(v) {
+    if (!/^UC[A-Za-z0-9_-]{22}$/.test(v)) throw httpError(400, 'Identifiant de chaîne invalide (commence par UC, 24 caractères)');
+    return v;
+  },
+  async search(source, q) {
+    const key = process.env.YOUTUBE_API_KEY;
+    if (!key) throw httpError(400, 'Clé manquante : ajoutez YOUTUBE_API_KEY dans Render');
+    const items = await cached(`yt:${source.value}`, 1800, async () => {
+      const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+      u.searchParams.set('part', 'snippet');
+      u.searchParams.set('playlistId', `UU${source.value.slice(2)}`);
+      u.searchParams.set('maxResults', '50');
+      u.searchParams.set('key', key);
+      const j = await getJson(u);
+      return arr(j.items)
+        .map((i) => ({
+          id: i.snippet?.resourceId?.videoId,
+          title: String(i.snippet?.title || '').slice(0, 200),
+          date: i.snippet?.publishedAt || '',
+          poster: i.snippet?.thumbnails?.medium?.url || null
+        }))
+        .filter((i) => i.id);
+    });
+    return items
+      .filter((i) => matches(q, i.title))
+      .slice(0, 15)
+      .map((i) => ({
+        ref: i.id, kind: 'youtube', title: i.title, year: yearOf(i.date),
+        poster: i.poster, note: '', downloadable: false, youtubeId: i.id
+      }));
+  }
+};
+
+// ---------- Lien direct (n'importe quel fichier, https par défaut) ----------
+const AUDIO_EXT = /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i;
+const directLink = {
+  meta: { auto: false, label: 'Lien direct (fichier)', valueLabel: 'Adresse du fichier', valueHint: 'https://exemple.com/fichier.mp4', valueRequired: true, env: [], streamOnly: false },
+  async validate(v, src) {
+    await assertAllowedUrl(v, src);
+    return v;
+  },
+  async search(source, q) {
+    const url = source.value;
+    const name = fileName(url, 'fichier');
+    const title = name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_+]+/g, ' ').trim() || source.name;
+    if (!matches(q, title, source.name)) return [];
+    const dl = fileOk(source, url);
+    return [{
+      ref: '0',
+      kind: AUDIO_EXT.test(name) ? 'audio' : 'video',
+      title, year: '', poster: null, note: source.license || '',
+      downloadable: dl,
+      files: dl ? [{ name, size: 0, url }] : [],
+      streamUrl: urlOk(source, url) ? url : null
+    }];
+  }
+};
+
+// ---------- Chaîne de télé / radio ajoutée à la main (flux en direct, lecture seule) ----------
+const liveStream = (label, kind, hint) => ({
+  meta: { auto: false, label, valueLabel: 'Adresse du flux', valueHint: hint, valueRequired: true, env: [], streamOnly: true },
+  async validate(v, src) {
+    await assertAllowedUrl(v, src);
+    return v;
+  },
+  async search(source, q) {
+    if (!urlOk(source, source.value) || !matches(q, source.name)) return [];
+    return [{
+      ref: '0', kind, title: source.name, year: '', poster: null,
+      note: source.license || '', downloadable: false, streamUrl: source.value
+    }];
+  }
+});
+const liveTv = liveStream('Chaîne de télévision (flux)', 'tv', 'https://exemple.com/live/chaine.m3u8');
+const liveRadio = liveStream('Radio (flux manuel)', 'radio', 'https://exemple.com/radio.mp3');
+
+// ---------- Page web : extraction des vidéos / audios déclarés dans la page ----------
+// Lit uniquement ce que la page expose ouvertement : balises <video>/<audio>/<source>,
+// balises Open Graph (og:video), données JSON-LD (VideoObject) et liens vers des fichiers média.
+// Ne contourne rien : pas de lecteur protégé, pas de jeton, pas de DRM. Respecte robots.txt.
+const decodeEnt = (s) =>
+  String(s || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+const attr = (tag, name) => {
+  const m = String(tag).match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return m ? decodeEnt(m[1] ?? m[2] ?? m[3]) : '';
+};
+const stripTags = (s) => decodeEnt(String(s || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const MEDIA_EXT = /\.(mp4|webm|mkv|mov|m4v|ogv|avi|mp3|m4a|aac|ogg|oga|opus|flac|wav|m3u8)(?:[?#].*)?$/i;
+const LIVE_EXT = /\.(m3u8|mpd)(?:[?#].*)?$/i;
+
+export function extractMedia(html, pageUrl) {
+  const abs = (u) => {
+    try {
+      return new URL(decodeEnt(u), pageUrl).toString();
+    } catch {
+      return null;
+    }
+  };
+  const found = new Map();
+  const add = (u, title, poster) => {
+    const url = abs(u);
+    if (!url || found.has(url)) return;
+    found.set(url, { url, title: String(title || '').trim().slice(0, 200), poster: poster ? abs(poster) : null });
+  };
+  const meta = (prop) => {
+    const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*>`, 'i'));
+    return m ? attr(m[0], 'content') : '';
+  };
+  const pageTitle = meta('og:title') || stripTags((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]);
+  const pageImage = meta('og:image');
+
+  // 1. Données structurées JSON-LD (VideoObject)
+  const walk = (n) => {
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (!n || typeof n !== 'object') return;
+    if ([].concat(n['@type'] || []).includes('VideoObject') && typeof n.contentUrl === 'string') {
+      add(n.contentUrl, n.name, [].concat(n.thumbnailUrl || [])[0]);
+    }
+    Object.values(n).forEach(walk);
+  };
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      walk(JSON.parse(m[1]));
+    } catch {
+      /* JSON invalide : ignoré */
+    }
+  }
+  // 2. Open Graph : seulement si c'est un fichier média (pas une page d'intégration)
+  for (const p of ['og:video:secure_url', 'og:video:url', 'og:video', 'og:audio']) {
+    const v = meta(p);
+    if (v && MEDIA_EXT.test(v)) add(v, pageTitle, pageImage);
+  }
+  // 3. Balises <video> et <audio> (et leurs <source>)
+  for (const m of html.matchAll(/<(video|audio)\b[^>]*>[\s\S]*?<\/\1>/gi)) {
+    const open = m[0].match(/<(?:video|audio)\b[^>]*>/i)[0];
+    const poster = attr(open, 'poster') || pageImage;
+    const label = attr(open, 'title') || attr(open, 'aria-label') || pageTitle;
+    const srcs = [attr(open, 'src'), ...[...m[0].matchAll(/<source\b[^>]*>/gi)].map((s) => attr(s[0], 'src'))];
+    for (const s of srcs.filter(Boolean)) add(s, label, poster);
+  }
+  // 4. Liens vers des fichiers média
+  for (const m of html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
+    const open = m[0].match(/<a\b[^>]*>/i)[0];
+    const href = attr(open, 'href');
+    if (href && MEDIA_EXT.test(href)) add(href, stripTags(m[0]) || attr(open, 'title'), null);
+  }
+  return [...found.values()].slice(0, 100);
+}
+
+// robots.txt : la règle la plus précise l'emporte ; l'agent « Flixbay » ou « * » s'applique.
+export function robotsAllowedBy(txt, pageUrl) {
+  const u = new URL(pageUrl);
+  const path = u.pathname + u.search;
+  const allow = [];
+  const disallow = [];
+  let agents = [];
+  let inRules = false;
+  for (const raw of String(txt || '').split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const k = m[1].toLowerCase();
+    const v = m[2].trim();
+    if (k === 'user-agent') {
+      if (inRules) {
+        agents = [];
+        inRules = false;
+      }
+      agents.push(v.toLowerCase());
+    } else if (k === 'allow' || k === 'disallow') {
+      inRules = true;
+      if (v && agents.some((a) => a === '*' || a === 'flixbay')) (k === 'allow' ? allow : disallow).push(v);
+    }
+  }
+  const longest = (list) => list.filter((p) => path.startsWith(p)).reduce((n, p) => Math.max(n, p.length), -1);
+  const d = longest(disallow);
+  return d < 0 || longest(allow) >= d;
+}
+
+async function robotsAllows(pageUrl) {
+  const origin = new URL(pageUrl).origin;
+  let txt;
+  try {
+    txt = await cached(`robots:${origin}`, 3600, () => safeFetchText(`${origin}/robots.txt`, { timeoutMs: 4000, maxBytes: 200_000 }));
+  } catch {
+    return true; // pas de robots.txt lisible : accès autorisé
+  }
+  return robotsAllowedBy(txt, pageUrl);
+}
+
+const webPage = {
+  meta: { auto: false, label: 'Page web (extraction de vidéos)', valueLabel: 'Adresse de la page (https)', valueHint: 'https://exemple.com/videos', valueRequired: true, env: [], streamOnly: false },
+  async validate(v) {
+    await assertPublicHttps(v);
+    return v;
+  },
+  async search(source, q) {
+    const items = await cached(`web:${source.value}`, 900, async () => {
+      if (!(await robotsAllows(source.value))) {
+        throw httpError(403, 'Ce site interdit l’accès automatique (robots.txt).');
+      }
+      return extractMedia(await safeFetchText(source.value, { maxBytes: 2_000_000 }), source.value);
+    });
+    return items
+      .map((i) => ({ ...i, name: fileName(i.url, 'fichier') }))
+      .map((i) => ({ ...i, title: i.title || i.name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_+]+/g, ' ') }))
+      .filter((i) => urlOk(source, i.url) && matches(q, i.title))
+      .slice(0, 20)
+      .map((i, n) => {
+        const dl = !LIVE_EXT.test(i.url) && fileOk(source, i.url);
+        return {
+          ref: `${n}-${i.name.slice(0, 24)}`,
+          kind: AUDIO_EXT.test(i.name) ? 'audio' : 'video',
+          title: i.title, year: '',
+          poster: i.poster && urlOk(source, i.poster) ? i.poster : null,
+          note: source.license || '',
+          downloadable: dl,
+          files: dl ? [{ name: i.name, size: 0, url: i.url }] : [],
+          streamUrl: i.url
+        };
+      });
+  }
+};
+
+export const CONNECTORS = {
+  internet_archive: internetArchive,
+  wikimedia_commons: commons,
+  rss,
+  direct_link: directLink,
+  web_page: webPage,
+  live_tv: liveTv,
+  live_radio: liveRadio,
+  partner_feed: partner,
+  radio,
+  jamendo,
+  youtube
+};
+
+// Liste des types pour le formulaire d'administration
+export const typeInfo = () =>
+  Object.entries(CONNECTORS).map(([key, c]) => ({
+    key,
+    ...c.meta,
+    ready: c.meta.env.every((e) => !!process.env[e])
+  }));
+
+export { norm };
