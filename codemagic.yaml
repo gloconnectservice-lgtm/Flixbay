@@ -23,6 +23,9 @@ workflows:
           if 'android.permission.INTERNET' not in s:
               s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
           s = re.sub(r'android:label="[^"]*"', 'android:label="Flixbay"', s, count=1)
+          # Autorise les liens http (non chiffrés) ajoutés comme sources par l'administrateur
+          if 'usesCleartextTraffic' not in s:
+              s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
           open(p, 'w', encoding='utf-8').write(s)
           # Contournement d'un bogue de l'outil "lint" d'Android (NoSuchMethodError removeLast)
           import os
@@ -37,7 +40,7 @@ workflows:
                       open(f, 'w', encoding='utf-8').write(g)
           PY
       - name: Installer les dependances
-        script: cd app && flutter pub get
+        script: cd app && flutter --version && flutter pub get
       - name: Generer les icones
         script: cd app && dart run flutter_launcher_icons
       - name: Construire les APK
