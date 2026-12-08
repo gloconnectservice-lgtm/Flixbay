@@ -1,0 +1,139 @@
+import { ObjectId } from 'mongodb';
+import { getSources, cached } from '../db.js';
+import { requireAdmin } from '../auth.js';
+import { CONNECTORS, typeInfo } from '../sources/connectors.js';
+import { assertPublicHttps, httpError, withTimeout } from '../sources/safe.js';
+import { searchAll } from '../sources/search.js';
+
+const view = (d) => ({
+  id: String(d._id),
+  name: d.name,
+  type: d.type,
+  value: d.value || '',
+  license: d.license,
+  proofUrl: d.proofUrl,
+  downloadable: !!d.downloadable,
+  allowHttp: !!d.allowHttp,
+  allowFtp: !!d.allowFtp,
+  allowRtmp: !!d.allowRtmp,
+  allowRtsp: !!d.allowRtsp,
+  allowedExtensions: Array.isArray(d.allowedExtensions) ? d.allowedExtensions : [],
+  enabled: d.enabled !== false,
+  lastTest: d.lastTest || null
+});
+
+// « mp4, .MP3 webm » -> ['mp4', 'mp3', 'webm']
+const cleanExts = (v) =>
+  [...new Set(
+    (Array.isArray(v) ? v : String(v || '').split(/[,\s;]+/))
+      .map((e) => String(e).trim().toLowerCase().replace(/^\./, ''))
+      .filter((e) => /^[a-z0-9]{1,8}$/.test(e))
+  )].slice(0, 30);
+
+const FLAGS = ['allowHttp', 'allowFtp', 'allowRtmp', 'allowRtsp'];
+
+const oid = (s) => {
+  try {
+    return new ObjectId(String(s));
+  } catch {
+    throw httpError(400, 'Identifiant invalide');
+  }
+};
+
+export default async function sources(app) {
+  // ---- Recherche unifiée (publique) ----
+  app.get('/api/search/all', {
+    schema: { querystring: { type: 'object', required: ['q'], properties: { q: { type: 'string', minLength: 2, maxLength: 80 } } } }
+  }, async (req) => {
+    const q = req.query.q.trim().toLowerCase();
+    const eco = req.query.eco === '1';
+    return cached(`sall:v1:${eco}:${q}`, 300, () => searchAll(q, eco));
+  });
+
+  // ---- Gestion des sources (administrateur uniquement) ----
+  const admin = { preHandler: requireAdmin };
+
+  app.get('/api/admin/source-types', admin, async () => ({ types: typeInfo() }));
+
+  app.get('/api/admin/sources', admin, async () => ({
+    sources: (await getSources().find().sort({ createdAt: -1 }).toArray()).map(view)
+  }));
+
+  app.post('/api/admin/sources', admin, async (req) => {
+    const b = req.body || {};
+    const type = String(b.type || '');
+    const connector = CONNECTORS[type];
+    if (!connector) throw httpError(400, 'Type de source inconnu');
+    const auto = connector.meta.auto === true;
+    const name = String(b.name || '').trim().slice(0, 80);
+    if (name.length < 2) throw httpError(400, 'Donnez un nom à la source');
+    // Types « automatiques » : la licence est vérifiée contenu par contenu, rien à justifier.
+    const license = auto ? '' : String(b.license || '').trim().slice(0, 120);
+    const proofUrl = auto ? '' : String(b.proofUrl || '').trim();
+    if (proofUrl) await assertPublicHttps(proofUrl);
+    // Licence et lien de preuve facultatifs. Téléchargement autorisé par défaut (sauf flux en lecture seule).
+    const downloadable = connector.meta.streamOnly ? false : auto ? true : b.downloadable !== false;
+    // Protocoles supplémentaires (https est toujours accepté) et extensions autorisées
+    const flags = Object.fromEntries(FLAGS.map((f) => [f, !auto && b[f] === true]));
+    const allowedExtensions = auto ? [] : cleanExts(b.allowedExtensions);
+    const raw = String(b.value || '').trim().slice(0, 500);
+    if (connector.meta.valueRequired && !raw) throw httpError(400, `${connector.meta.valueLabel} : champ obligatoire`);
+    const value = await connector.validate(raw, flags);
+    if ((await getSources().countDocuments()) >= 50) throw httpError(400, 'Limite de 50 sources atteinte');
+    const doc = { name, type, value, license, proofUrl, downloadable, ...flags, allowedExtensions, enabled: true, createdAt: new Date() };
+    const r = await getSources().insertOne(doc);
+    return { source: view({ ...doc, _id: r.insertedId }) };
+  });
+
+  app.patch('/api/admin/sources/:id', admin, async (req) => {
+    const _id = oid(req.params.id);
+    const doc = await getSources().findOne({ _id });
+    if (!doc) throw httpError(404, 'Source introuvable');
+    const b = req.body || {};
+    const set = {};
+    if (typeof b.enabled === 'boolean') set.enabled = b.enabled;
+    if (typeof b.name === 'string' && b.name.trim().length >= 2) set.name = b.name.trim().slice(0, 80);
+    const connector = CONNECTORS[doc.type];
+    if (!connector?.meta.auto) {
+      if (typeof b.license === 'string') set.license = b.license.trim().slice(0, 120);
+      if (typeof b.proofUrl === 'string') {
+        if (b.proofUrl.trim()) await assertPublicHttps(b.proofUrl.trim());
+        set.proofUrl = b.proofUrl.trim();
+      }
+      if (typeof b.downloadable === 'boolean') set.downloadable = b.downloadable && !connector?.meta.streamOnly;
+      let flagsTouched = false;
+      for (const f of FLAGS) {
+        if (typeof b[f] === 'boolean') {
+          set[f] = b[f];
+          flagsTouched = true;
+        }
+      }
+      if (b.allowedExtensions !== undefined) set.allowedExtensions = cleanExts(b.allowedExtensions);
+      // Si on retire un protocole, l'adresse enregistrée doit rester valide
+      if (flagsTouched && connector) await connector.validate(doc.value || '', { ...doc, ...set });
+    }
+    if (Object.keys(set).length) await getSources().updateOne({ _id }, { $set: set });
+    return { source: view({ ...doc, ...set }) };
+  });
+
+  app.delete('/api/admin/sources/:id', admin, async (req) => {
+    await getSources().deleteOne({ _id: oid(req.params.id) });
+    return { ok: true };
+  });
+
+  // Vérifie que la source répond et renvoie des résultats
+  app.post('/api/admin/sources/:id/test', admin, async (req) => {
+    const _id = oid(req.params.id);
+    const doc = await getSources().findOne({ _id });
+    if (!doc) throw httpError(404, 'Source introuvable');
+    let lastTest;
+    try {
+      const hits = await withTimeout(CONNECTORS[doc.type].search(doc, ''), 9000);
+      lastTest = { ok: true, count: hits.length, at: new Date().toISOString() };
+    } catch (e) {
+      lastTest = { ok: false, message: String(e.message || 'Échec du test').slice(0, 160), at: new Date().toISOString() };
+    }
+    await getSources().updateOne({ _id }, { $set: { lastTest } });
+    return { lastTest };
+  });
+}
