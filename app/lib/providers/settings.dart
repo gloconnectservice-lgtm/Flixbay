@@ -4,11 +4,15 @@ import 'package:hive_flutter/hive_flutter.dart';
 Box get _box => Hive.box('app');
 
 class Settings {
-  const Settings({this.eco = true, this.limitMb = 200});
+  const Settings({this.eco = true, this.limitMb = 200, this.autoRefreshMin = 30});
   final bool eco;
   final int limitMb;
-  Settings copyWith({bool? eco, int? limitMb}) =>
-      Settings(eco: eco ?? this.eco, limitMb: limitMb ?? this.limitMb);
+  final int autoRefreshMin; // 0 = jamais
+  Settings copyWith({bool? eco, int? limitMb, int? autoRefreshMin}) => Settings(
+        eco: eco ?? this.eco,
+        limitMb: limitMb ?? this.limitMb,
+        autoRefreshMin: autoRefreshMin ?? this.autoRefreshMin,
+      );
 }
 
 class SettingsNotifier extends StateNotifier<Settings> {
@@ -16,11 +20,17 @@ class SettingsNotifier extends StateNotifier<Settings> {
       : super(Settings(
           eco: _box.get('eco', defaultValue: true),
           limitMb: _box.get('limitMb', defaultValue: 200),
+          autoRefreshMin: _box.get('autoRefreshMin', defaultValue: 30),
         ));
 
   void setEco(bool v) {
     _box.put('eco', v);
     state = state.copyWith(eco: v);
+  }
+
+  void setAutoRefresh(int minutes) {
+    _box.put('autoRefreshMin', minutes);
+    state = state.copyWith(autoRefreshMin: minutes);
   }
 
   void setLimit(int mb) {
