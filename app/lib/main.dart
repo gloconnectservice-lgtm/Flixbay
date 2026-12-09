@@ -11,6 +11,7 @@ import 'screens/free_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/player_screen.dart';
+import 'screens/reader_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/youtube_screen.dart';
@@ -33,6 +34,17 @@ final _router = GoRouter(routes: [
   GoRoute(
       path: '/yt/:id',
       builder: (_, state) => YoutubeScreen(state.pathParameters['id']!)),
+  GoRoute(
+    path: '/reader',
+    builder: (_, state) {
+      final m = state.extra as Map<String, dynamic>;
+      return ReaderScreen(
+        title: m['title'] as String,
+        pages: (m['pages'] as List?)?.cast<String>() ?? const [],
+        localPath: m['path'] as String?,
+      );
+    },
+  ),
   GoRoute(
     path: '/player',
     builder: (_, state) {
