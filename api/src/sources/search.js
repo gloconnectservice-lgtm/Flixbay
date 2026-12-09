@@ -6,7 +6,7 @@ import { withTimeout } from './safe.js';
 
 const catalogHit = (it) => ({
   id: it.id, kind: 'catalog', type: it.type, title: it.title, year: it.year || '',
-  poster: it.poster || null, note: '', downloadable: false, files: [], streamUrl: null,
+  poster: it.poster || null, note: '', downloadable: false, files: [], pages: [], streamUrl: null,
   youtubeId: null, detailId: null
 });
 
@@ -17,10 +17,11 @@ const extOf = (f) => {
   return n.includes('.') ? n.split('.').pop() : '';
 };
 
-function finalize(source, h) {
+export function finalize(source, h) {
   // Extensions autorisées pour cette source (liste vide = toutes)
   const exts = Array.isArray(source.allowedExtensions) ? source.allowedExtensions : [];
   const files = (Array.isArray(h.files) ? h.files : []).filter((f) => !exts.length || exts.includes(extOf(f)));
+  const pages = (Array.isArray(h.pages) ? h.pages : []).filter((u) => typeof u === 'string').slice(0, 300);
   return {
     id: `s:${source._id}:${h.ref}`,
     kind: h.kind,
@@ -29,8 +30,9 @@ function finalize(source, h) {
     year: h.year || '',
     poster: h.poster || null,
     note: h.note || source.license || '',
-    downloadable: Boolean(source.downloadable && h.downloadable && (files.length || h.detailId)),
+    downloadable: Boolean(source.downloadable && h.downloadable && (files.length || pages.length || h.detailId)),
     files,
+    pages,
     streamUrl: h.streamUrl || null,
     youtubeId: h.youtubeId || null,
     detailId: h.detailId || null,
@@ -39,7 +41,7 @@ function finalize(source, h) {
 }
 
 const rank = (h) =>
-  h.downloadable ? 0 : h.streamUrl || h.files.length || h.youtubeId || h.detailId ? 1 : 2;
+  h.downloadable ? 0 : h.streamUrl || h.files.length || h.pages?.length || h.youtubeId || h.detailId ? 1 : 2;
 
 // Recherche unique : catalogue + toutes les sources activées, en parallèle.
 export async function searchAll(q, eco) {

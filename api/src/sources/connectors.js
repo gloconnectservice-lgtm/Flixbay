@@ -25,6 +25,19 @@ const urlOk = (src, u) => {
 };
 // Adresse téléchargeable par l'application : http(s) ou ftp. RTMP et RTSP sont des flux : lecture seule.
 const fileOk = (src, u) => urlOk(src, u) && /^(https?|ftp):/i.test(String(u));
+// Bandes dessinées / webtoons : fichiers .cbz (archive d'images) ou liste de pages (images)
+const COMIC_FILE = /\.cbz(?:[?#].*)?$/i;
+const pagesOf = (src, v) =>
+  arr(v)
+    .map((p) => (typeof p === 'string' ? p : p?.url))
+    .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && urlOk(src, u))
+    .slice(0, 300);
+const pickKind = (k, pages, files) =>
+  ['video', 'audio', 'podcast', 'comic'].includes(k)
+    ? k
+    : pages.length || files.some((f) => COMIC_FILE.test(f.name || f.url || ''))
+      ? 'comic'
+      : 'video';
 const yearOf = (d) => {
   const t = Date.parse(d);
   return Number.isFinite(t) ? String(new Date(t).getFullYear()) : '';
@@ -186,16 +199,18 @@ const partner = {
         const files = arr(it.files)
           .filter((f) => f && fileOk(source, f.url))
           .map((f) => ({ name: String(f.name || 'fichier').slice(0, 120), size: Number(f.size) || 0, url: f.url }));
+        const pages = pagesOf(source, it.pages);
         return {
           ref: String(it.id ?? n),
-          kind: ['video', 'audio', 'podcast'].includes(it.kind) ? it.kind : 'video',
+          kind: pickKind(it.kind, pages, files),
           title: String(it.title || '').slice(0, 200),
           year: String(it.year || ''),
           poster: isHttps(it.poster) ? it.poster : null,
           note: String(it.license || source.license || '').slice(0, 100),
-          downloadable: it.downloadable === true && files.length > 0,
+          downloadable: it.downloadable === true && (files.length > 0 || pages.length > 0),
           files,
-          streamUrl: urlOk(source, it.stream_url) ? it.stream_url : files[0]?.url || null
+          pages,
+          streamUrl: urlOk(source, it.stream_url) ? it.stream_url : pages.length ? null : files[0]?.url || null
         };
       });
   }
@@ -324,11 +339,11 @@ const directLink = {
     const dl = fileOk(source, url);
     return [{
       ref: '0',
-      kind: AUDIO_EXT.test(name) ? 'audio' : 'video',
+      kind: COMIC_FILE.test(name) ? 'comic' : AUDIO_EXT.test(name) ? 'audio' : 'video',
       title, year: '', poster: null, note: source.license || '',
       downloadable: dl,
       files: dl ? [{ name, size: 0, url }] : [],
-      streamUrl: urlOk(source, url) ? url : null
+      streamUrl: COMIC_FILE.test(name) || !urlOk(source, url) ? null : url
     }];
   }
 };
@@ -351,6 +366,62 @@ const liveStream = (label, kind, hint) => ({
 const liveTv = liveStream('Chaîne de télévision (flux)', 'tv', 'https://exemple.com/live/chaine.m3u8');
 const liveRadio = liveStream('Radio (flux manuel)', 'radio', 'https://exemple.com/radio.mp3');
 
+// ---------- API de catalogue (le site fait la recherche, l'appli affiche les résultats) ----------
+// Valeur : adresse https de l'API. Si elle contient {q}, le texte tapé par l'utilisateur y est inséré
+// (ex. https://exemple.com/api/search?q={q}). Sans {q}, la liste est lue puis filtrée par l'appli.
+// La réponse doit être du JSON : une liste, ou un objet contenant la liste (items, results, data…).
+const first = (o, ...keys) => {
+  for (const k of keys) if (o && o[k] != null && o[k] !== '') return o[k];
+  return undefined;
+};
+const catalogApi = {
+  meta: { auto: false, label: 'API de catalogue (JSON)', valueLabel: 'Adresse de l’API (https, {q} = recherche)', valueHint: 'https://exemple.com/api/search?q={q}', valueRequired: true, env: [], streamOnly: false },
+  async validate(v) {
+    const host = String(v).replace(/^https:\/\//i, '').split(/[/?#]/)[0];
+    if (host.includes('{')) throw httpError(400, '{q} doit se trouver dans le chemin ou les paramètres, pas dans le nom du site');
+    await assertPublicHttps(String(v).replace(/\{q\}/g, 'test'));
+    return v;
+  },
+  async search(source, q) {
+    const hasQ = source.value.includes('{q}');
+    const url = source.value.replace(/\{q\}/g, encodeURIComponent(String(q || '').trim().slice(0, 100)));
+    const data = await cached(`api:${url}`, 300, async () =>
+      JSON.parse(await safeFetchText(url, { maxBytes: 3_000_000 }))
+    );
+    const list = Array.isArray(data)
+      ? data
+      : arr(first(data || {}, 'items', 'results', 'data', 'entries', 'videos', 'movies', 'list'));
+    return list
+      .slice(0, 300)
+      .filter((it) => it && typeof it === 'object')
+      .map((it) => ({ it, title: txt(first(it, 'title', 'name')).trim().slice(0, 200) }))
+      .filter(({ it, title }) => title && (hasQ || matches(q, title, first(it, 'description') || '')))
+      .slice(0, 20)
+      .map(({ it, title }, n) => {
+        // Fichiers : liste « files » ([{name,size,url}]) ou une seule adresse de téléchargement
+        const single = first(it, 'download_url', 'file_url', 'downloadUrl');
+        const files = [...arr(it.files), ...(single ? [{ url: single }] : [])]
+          .filter((f) => f && fileOk(source, f.url))
+          .map((f) => ({ name: String(f.name || fileName(f.url, 'fichier')).slice(0, 120), size: Number(f.size) || 0, url: f.url }));
+        const stream = first(it, 'stream_url', 'streamUrl', 'video_url');
+        const poster = first(it, 'poster', 'image', 'thumbnail', 'cover');
+        const pages = pagesOf(source, first(it, 'pages', 'images'));
+        return {
+          ref: String(first(it, 'id', 'slug') ?? n).slice(0, 80),
+          kind: pickKind(String(first(it, 'kind', 'type') || ''), pages, files),
+          title,
+          year: String(first(it, 'year') || yearOf(first(it, 'release_date', 'date', 'published') || '')).slice(0, 4),
+          poster: isHttps(poster) ? poster : null,
+          note: String(first(it, 'license', 'licence') || source.license || '').slice(0, 100),
+          downloadable: it.downloadable !== false && (files.length > 0 || pages.length > 0), // autorisé par défaut
+          files,
+          pages,
+          streamUrl: urlOk(source, stream) ? stream : pages.length ? null : files[0]?.url || null
+        };
+      });
+  }
+};
+
 // ---------- Page web : extraction des vidéos / audios déclarés dans la page ----------
 // Lit uniquement ce que la page expose ouvertement : balises <video>/<audio>/<source>,
 // balises Open Graph (og:video), données JSON-LD (VideoObject) et liens vers des fichiers média.
@@ -363,7 +434,7 @@ const attr = (tag, name) => {
   return m ? decodeEnt(m[1] ?? m[2] ?? m[3]) : '';
 };
 const stripTags = (s) => decodeEnt(String(s || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-const MEDIA_EXT = /\.(mp4|webm|mkv|mov|m4v|ogv|avi|mp3|m4a|aac|ogg|oga|opus|flac|wav|m3u8)(?:[?#].*)?$/i;
+const MEDIA_EXT = /\.(mp4|webm|mkv|mov|m4v|ogv|avi|mp3|m4a|aac|ogg|oga|opus|flac|wav|m3u8|cbz)(?:[?#].*)?$/i;
 const LIVE_EXT = /\.(m3u8|mpd)(?:[?#].*)?$/i;
 
 export function extractMedia(html, pageUrl) {
@@ -488,13 +559,13 @@ const webPage = {
         const dl = !LIVE_EXT.test(i.url) && fileOk(source, i.url);
         return {
           ref: `${n}-${i.name.slice(0, 24)}`,
-          kind: AUDIO_EXT.test(i.name) ? 'audio' : 'video',
+          kind: COMIC_FILE.test(i.name) ? 'comic' : AUDIO_EXT.test(i.name) ? 'audio' : 'video',
           title: i.title, year: '',
           poster: i.poster && urlOk(source, i.poster) ? i.poster : null,
           note: source.license || '',
           downloadable: dl,
           files: dl ? [{ name: i.name, size: 0, url: i.url }] : [],
-          streamUrl: i.url
+          streamUrl: COMIC_FILE.test(i.name) ? null : i.url
         };
       });
   }
@@ -506,6 +577,7 @@ export const CONNECTORS = {
   rss,
   direct_link: directLink,
   web_page: webPage,
+  catalog_api: catalogApi,
   live_tv: liveTv,
   live_radio: liveRadio,
   partner_feed: partner,
