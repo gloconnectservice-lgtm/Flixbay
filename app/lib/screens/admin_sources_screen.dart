@@ -7,7 +7,7 @@ import '../core/theme.dart';
 const Set<String> _urlTypes = {'direct_link', 'live_tv', 'live_radio'};
 
 /// Types dont le flux est lu par le serveur : adresse https uniquement.
-const Set<String> _httpsOnlyTypes = {'rss', 'partner_feed', 'web_page'};
+const Set<String> _httpsOnlyTypes = {'rss', 'partner_feed', 'web_page', 'catalog_api'};
 
 /// Liste et gestion des sources officielles interrogées par la recherche.
 class AdminSourcesScreen extends ConsumerStatefulWidget {

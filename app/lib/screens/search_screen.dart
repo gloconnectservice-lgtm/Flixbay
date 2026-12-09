@@ -78,6 +78,8 @@ class _HitRow extends ConsumerWidget {
         return Icons.radio;
       case 'tv':
         return Icons.live_tv;
+      case 'comic':
+        return Icons.menu_book;
       case 'catalog':
         return Icons.movie_outlined;
       default:
@@ -88,6 +90,14 @@ class _HitRow extends ConsumerWidget {
   void _open(BuildContext context) {
     if (hit.isCatalog) {
       context.push('/title/${hit.id}');
+      return;
+    }
+    if (hit.isComic) {
+      if (hit.pages.isNotEmpty) {
+        context.push('/reader', extra: {'title': hit.title, 'pages': hit.pages});
+      } else {
+        _snack(context, 'Téléchargez ce titre pour le lire dans l’appli.');
+      }
       return;
     }
     if (hit.youtubeId != null) {
@@ -106,6 +116,19 @@ class _HitRow extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _download(BuildContext context, WidgetRef ref) async {
+    // Webtoon sans fichier : on télécharge directement les pages
+    if (hit.pages.isNotEmpty && hit.files.isEmpty) {
+      ref.read(downloadsProvider.notifier).start(DownloadItem(
+            id: '${hit.id}::pages',
+            title: hit.title,
+            url: hit.pages.first,
+            fileName: '${hit.id}_pages'.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_'),
+            poster: hit.poster,
+            pages: hit.pages,
+          ));
+      _snack(context, 'Téléchargement lancé. Suivez-le dans « Ma liste ».');
+      return;
+    }
     var files = hit.files;
     if (files.isEmpty && hit.detailId != null) {
       try {

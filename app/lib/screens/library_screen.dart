@@ -32,9 +32,13 @@ class DownloadsView extends ConsumerWidget {
   String _label(DownloadItem d) {
     switch (d.status) {
       case DlStatus.done:
-        return 'Terminé • ${fmtMb(d.totalBytes > 0 ? d.totalBytes : d.received)}';
+        return d.pages.isNotEmpty
+            ? 'Terminé • ${d.pages.length} pages'
+            : 'Terminé • ${fmtMb(d.totalBytes > 0 ? d.totalBytes : d.received)}';
       case DlStatus.downloading:
-        return '${(d.progress * 100).round()} % • ${fmtMb(d.received)} / ${fmtMb(d.totalBytes)}';
+        return d.pages.isNotEmpty
+            ? '${(d.progress * 100).round()} % • ${d.pagesDone} / ${d.pages.length} pages'
+            : '${(d.progress * 100).round()} % • ${fmtMb(d.received)} / ${fmtMb(d.totalBytes)}';
       case DlStatus.error:
         return 'Échec • touchez ▶ pour réessayer';
       case DlStatus.paused:
@@ -109,10 +113,14 @@ class DownloadsView extends ConsumerWidget {
                     ),
                   if (d.status == DlStatus.done)
                     IconButton(
-                      icon: const Icon(Icons.play_circle_fill, color: kRed),
+                      icon: Icon(d.isComic ? Icons.menu_book : Icons.play_circle_fill, color: kRed),
                       onPressed: () async {
                         final path = await n.localPath(d);
                         if (!context.mounted) return;
+                        if (d.isComic) {
+                          context.push('/reader', extra: {'title': d.title, 'path': path});
+                          return;
+                        }
                         context.push('/player', extra: {
                           'title': d.title,
                           'source': path,

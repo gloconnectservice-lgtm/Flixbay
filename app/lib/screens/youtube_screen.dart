@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'detail_screen.dart';
+import '../widgets/youtube_box.dart';
 
 class YoutubeScreen extends StatelessWidget {
   const YoutubeScreen(this.videoId, {super.key});
@@ -13,7 +13,7 @@ class YoutubeScreen extends StatelessWidget {
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          TrailerBox(videoId),
+          YoutubeBox(videoId),
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () => launchUrl(
