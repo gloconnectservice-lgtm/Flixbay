@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import '../providers/settings.dart';
 
 /// Gestionnaire de téléchargements : tout reste sur le téléphone (dossier de l'appli).
+/// Deux sortes d'éléments : un fichier (vidéo, audio, .cbz) ou une liste de pages (webtoon),
+/// téléchargée image par image dans un dossier.
 /// Protocoles gérés : https et http. FTP, RTMP et RTSP ne sont pas téléchargeables
 /// ici : l'élément passe en « Échec » avec un message.
 /// Pause / reprise : le serveur doit accepter les requêtes « Range » (la plupart le font) ;
@@ -32,20 +34,31 @@ class DownloadItem {
     this.received = 0,
     this.status = DlStatus.queued,
     this.error,
+    this.pages = const [],
+    this.pagesDone = 0,
   });
 
   final String id, title, url, fileName;
   final String? poster, error;
-  final int totalBytes, received;
+  final int totalBytes, received, pagesDone;
+  final List<String> pages; // non vide = webtoon téléchargé page par page
   final DlStatus status;
 
-  double get progress => totalBytes > 0 ? (received / totalBytes).clamp(0.0, 1.0) : 0;
+  /// Bande dessinée : liste de pages ou fichier .cbz (à ouvrir dans le lecteur d'images).
+  bool get isComic => pages.isNotEmpty || fileName.toLowerCase().endsWith('.cbz');
+
+  double get progress => pages.isNotEmpty
+      ? (pagesDone / pages.length).clamp(0.0, 1.0)
+      : totalBytes > 0
+          ? (received / totalBytes).clamp(0.0, 1.0)
+          : 0;
 
   DownloadItem copyWith({
     int? totalBytes,
     int? received,
     DlStatus? status,
     String? error,
+    int? pagesDone,
     bool clearError = false,
   }) =>
       DownloadItem(
@@ -58,6 +71,8 @@ class DownloadItem {
         received: received ?? this.received,
         status: status ?? this.status,
         error: clearError ? null : (error ?? this.error),
+        pages: pages,
+        pagesDone: pagesDone ?? this.pagesDone,
       );
 
   Map<String, dynamic> toMap() => {
@@ -70,6 +85,8 @@ class DownloadItem {
         'received': received,
         'status': status.name,
         'error': error,
+        'pages': pages,
+        'pagesDone': pagesDone,
       };
 
   factory DownloadItem.fromMap(Map m) => DownloadItem(
@@ -85,6 +102,8 @@ class DownloadItem {
           orElse: () => DlStatus.error,
         ),
         error: m['error'] as String?,
+        pages: (m['pages'] as List? ?? const []).whereType<String>().toList(),
+        pagesDone: (m['pagesDone'] ?? 0) as int,
       );
 }
 
@@ -124,7 +143,15 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
 
   DownloadItem? _find(String id) => state.where((e) => e.id == id).firstOrNull;
 
-  static String _safeName(String name) => name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  static String _safeName(String name) {
+    final s = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    return s.length > 100 ? s.substring(0, 100) : s;
+  }
+
+  static String _imgExt(String url) {
+    final m = RegExp(r'\.(jpe?g|png|webp|gif)(?:[?#]|$)', caseSensitive: false).firstMatch(url);
+    return m == null ? '.jpg' : '.${m.group(1)!.toLowerCase()}';
+  }
 
   Future<Directory> _dir() async {
     final base = await getApplicationDocumentsDirectory();
@@ -133,8 +160,12 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
     return dir;
   }
 
-  /// Chemin du fichier téléchargé (utilisé par le lecteur hors ligne).
-  Future<String> localPath(DownloadItem d) async => '${(await _dir()).path}/${_safeName(d.fileName)}';
+  /// Chemin du fichier téléchargé (ou du dossier d'images pour un webtoon).
+  Future<String> localPath(DownloadItem d) async {
+    final base = (await _dir()).path;
+    final name = _safeName(d.fileName);
+    return d.pages.isNotEmpty ? '$base/comics/$name' : '$base/$name';
+  }
 
   /// Lance un téléchargement (ou le reprend s'il existe déjà).
   Future<void> start(DownloadItem item) async {
@@ -169,9 +200,14 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
     if (it != null) {
       try {
         final path = await localPath(it);
-        for (final p in [path, '$path.part']) {
-          final f = File(p);
-          if (await f.exists()) await f.delete();
+        if (it.pages.isNotEmpty) {
+          final dir = Directory(path);
+          if (await dir.exists()) await dir.delete(recursive: true);
+        } else {
+          for (final p in [path, '$path.part']) {
+            final f = File(p);
+            if (await f.exists()) await f.delete();
+          }
         }
       } catch (_) {}
     }
@@ -214,9 +250,67 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
     return m == null ? 0 : int.parse(m.group(1)!);
   }
 
+  /// Webtoon : télécharge les pages une à une. Les pages déjà reçues sont gardées (reprise).
+  Future<void> _runPages(String id) async {
+    final item = _find(id);
+    if (item == null) return;
+    final token = CancelToken();
+    _tokens[id] = token;
+    _patch(id, (e) => e.copyWith(status: DlStatus.downloading, clearError: true));
+    try {
+      final folder = Directory(await localPath(item));
+      if (!await folder.exists()) await folder.create(recursive: true);
+      var done = 0;
+      var bytes = item.received;
+      for (var i = 0; i < item.pages.length; i++) {
+        final url = item.pages[i];
+        final bad = _checkUrl(url);
+        if (bad != null) {
+          _patch(id, (e) => e.copyWith(status: DlStatus.error, error: bad));
+          return;
+        }
+        final target = File('${folder.path}/${(i + 1).toString().padLeft(4, '0')}${_imgExt(url)}');
+        if (await target.exists() && await target.length() > 0) {
+          done++;
+          continue;
+        }
+        final part = '${target.path}.part';
+        var last = 0;
+        await _dio.download(
+          url,
+          part,
+          cancelToken: token,
+          deleteOnError: true,
+          onReceiveProgress: (r, _) {
+            _ref.read(usageProvider.notifier).add(r - last); // compteur de data
+            bytes += r - last;
+            last = r;
+          },
+        );
+        await File(part).rename(target.path);
+        done++;
+        final d = done, b = bytes;
+        _patch(id, (e) => e.copyWith(pagesDone: d, received: b));
+      }
+      _patch(id, (e) => e.copyWith(status: DlStatus.done, pagesDone: done, received: bytes, totalBytes: bytes, clearError: true));
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) {
+        if (_find(id) != null) _patch(id, (x) => x.copyWith(status: DlStatus.paused));
+      } else {
+        _patch(id, (x) => x.copyWith(status: DlStatus.error, error: _explain(e)));
+      }
+    } catch (_) {
+      _patch(id, (x) => x.copyWith(status: DlStatus.error, error: 'Enregistrement impossible sur ce téléphone.'));
+    } finally {
+      _tokens.remove(id);
+      _save();
+    }
+  }
+
   Future<void> _run(String id) async {
     final item = _find(id);
     if (item == null) return;
+    if (item.pages.isNotEmpty) return _runPages(id);
 
     final bad = _checkUrl(item.url);
     if (bad != null) {
