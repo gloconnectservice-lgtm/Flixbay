@@ -169,6 +169,7 @@ class SearchHit {
     this.note = '',
     this.downloadable = false,
     this.files = const [],
+    this.pages = const [],
     this.streamUrl,
     this.youtubeId,
     this.detailId,
@@ -178,8 +179,10 @@ class SearchHit {
   final String? type, poster, streamUrl, youtubeId, detailId;
   final bool downloadable;
   final List<MediaFile> files;
+  final List<String> pages; // images d'un chapitre (webtoon) lisibles dans l'appli
 
   bool get isCatalog => kind == 'catalog';
+  bool get isComic => kind == 'comic';
 
   factory SearchHit.fromJson(Map<String, dynamic> j) => SearchHit(
         id: j['id'],
@@ -191,6 +194,7 @@ class SearchHit {
         note: j['note'] ?? '',
         downloadable: j['downloadable'] == true,
         files: (j['files'] as List? ?? []).map((e) => MediaFile.fromJson(e)).toList(),
+        pages: (j['pages'] as List? ?? []).whereType<String>().toList(),
         streamUrl: j['streamUrl'],
         youtubeId: j['youtubeId'],
         detailId: j['detailId'],
