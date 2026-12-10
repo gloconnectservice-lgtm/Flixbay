@@ -9,11 +9,12 @@ import account from './routes/account.js';
 import legal from './routes/legal.js';
 import feed from './routes/feed.js';
 import sources from './routes/sources.js';
+import engine from './routes/engine.js';
 
 const app = Fastify({ logger: true });
 
 await app.register(compress, { global: true, encodings: ['br', 'gzip'] });
-await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'OPTIONS'] });
+await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] });
 await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
 
 // Cache HTTP côté client pour le catalogue uniquement (jamais pour les comptes)
@@ -37,4 +38,5 @@ await app.register(account);
 await app.register(legal);
 await app.register(feed);
 await app.register(sources);
+await app.register(engine);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
