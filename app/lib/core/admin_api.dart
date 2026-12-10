@@ -60,6 +60,17 @@ class AdminApi {
     _ok(await _dio.delete('/api/admin/sources/$id', options: _o));
   }
 
+  /// Réglages du moteur MovieBox (stockés sur le serveur).
+  Future<Map<String, dynamic>> engineConfig() async {
+    final d = _ok(await _dio.get('/api/admin/engine', options: _o));
+    return Map<String, dynamic>.from(d['config'] as Map);
+  }
+
+  Future<Map<String, dynamic>> saveEngineConfig(Map<String, dynamic> body) async {
+    final d = _ok(await _dio.put('/api/admin/engine', data: body, options: _o));
+    return Map<String, dynamic>.from(d['config'] as Map);
+  }
+
   Future<Map<String, dynamic>> test(String id) async {
     final d = _ok(await _dio.post('/api/admin/sources/$id/test', options: _o));
     return Map<String, dynamic>.from(d['lastTest'] as Map);
