@@ -3,7 +3,7 @@ import { getSources, cached } from '../db.js';
 import { requireAdmin } from '../auth.js';
 import { CONNECTORS, typeInfo } from '../sources/connectors.js';
 import { assertPublicHttps, httpError, withTimeout } from '../sources/safe.js';
-import { searchAll } from '../sources/search.js';
+import { searchAll, browseKind } from '../sources/search.js';
 
 const view = (d) => ({
   id: String(d._id),
@@ -48,6 +48,25 @@ export default async function sources(app) {
     const q = req.query.q.trim().toLowerCase();
     const eco = req.query.eco === '1';
     return cached(`sall:v1:${eco}:${q}`, 300, () => searchAll(q, eco));
+  });
+
+  // ---- Parcourir radio / TV / podcasts / BD (public) ----
+  app.get('/api/browse', {
+    schema: {
+      querystring: {
+        type: 'object',
+        required: ['kind'],
+        properties: {
+          kind: { type: 'string', enum: ['radio', 'tv', 'podcast', 'comic', 'webtoon'] },
+          q: { type: 'string', maxLength: 80 }
+        }
+      }
+    }
+  }, async (req) => {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const kind = req.query.kind;
+    const kinds = kind === 'podcast' ? ['podcast', 'audio'] : [kind];
+    return cached(`browse:v1:${kind}:${q}`, 300, () => browseKind(kinds, q));
   });
 
   // ---- Gestion des sources (administrateur uniquement) ----
