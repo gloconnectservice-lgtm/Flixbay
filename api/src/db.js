@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 let cache;
 let users;
 let sources;
+let settings;
 
 export async function initDb() {
   const client = new MongoClient(process.env.MONGODB_URI);
@@ -11,6 +12,7 @@ export async function initDb() {
   cache = db.collection('cache');
   users = db.collection('users');
   sources = db.collection('sources');
+  settings = db.collection('settings');
   // Suppression automatique des entrées expirées (TTL Mongo)
   await cache.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
   // Un seul compte par e-mail
@@ -19,6 +21,7 @@ export async function initDb() {
 
 export const getUsers = () => users;
 export const getSources = () => sources;
+export const getSettings = () => settings;
 
 // Lit le cache ou appelle fetcher() puis stocke le résultat ttlSec secondes.
 // En cas d'échec réseau, renvoie une ancienne valeur si elle existe (mode dégradé).
