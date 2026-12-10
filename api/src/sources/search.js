@@ -17,6 +17,9 @@ const extOf = (f) => {
   return n.includes('.') ? n.split('.').pop() : '';
 };
 
+// Types de sources dont le contenu est du domaine public / Creative Commons : toujours gratuit côté abonnement.
+const FREE_TYPES = new Set(['internet_archive', 'wikimedia_commons']);
+
 export function finalize(source, h) {
   // Extensions autorisées pour cette source (liste vide = toutes)
   const exts = Array.isArray(source.allowedExtensions) ? source.allowedExtensions : [];
@@ -33,6 +36,7 @@ export function finalize(source, h) {
     downloadable: Boolean(source.downloadable && h.downloadable && (files.length || pages.length || h.detailId)),
     files,
     pages,
+    free: FREE_TYPES.has(source.type),
     streamUrl: h.streamUrl || null,
     youtubeId: h.youtubeId || null,
     detailId: h.detailId || null,
@@ -71,4 +75,30 @@ export async function searchAll(q, eco) {
     hits.push(h);
   }
   return { hits: hits.slice(0, 80) };
+}
+
+// Parcourir un type de contenu (radio, tv, podcast, comic, webtoon) sans mot-clé :
+// interroge uniquement les sources activées par l'administrateur.
+export async function browseKind(kinds, q = '') {
+  const sources = await getSources().find({ enabled: true }).toArray();
+  const jobs = sources.map((s) => {
+    const c = CONNECTORS[s.type];
+    if (!c) return Promise.resolve([]);
+    if (s.type === 'moviebox' && !kinds.includes('audio')) return Promise.resolve([]);
+    return withTimeout(c.search(s, q), 7000).then((l) =>
+      l.map((h) => finalize(s, h)).filter((h) => kinds.includes(h.kind))
+    );
+  });
+  const settled = await Promise.allSettled(jobs);
+  const all = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  all.sort((a, b) => rank(a) - rank(b) || (b.pop || 0) - (a.pop || 0));
+  const seen = new Set();
+  const hits = [];
+  for (const h of all) {
+    const key = `${h.kind}|${norm(h.title)}|${h.year}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push(h);
+  }
+  return { hits: hits.slice(0, 120) };
 }

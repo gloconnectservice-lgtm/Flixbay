@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { searchFree } from '../services/archive.js';
 import { cached } from '../db.js';
 import { assertPublicHttps, assertAllowedUrl, allowedSchemes, safeFetchText, httpError } from './safe.js';
+import { moviebox } from './moviebox.js';
 
 // Chaque connecteur a la même forme :
 //   meta     : description pour le formulaire d'administration
@@ -23,8 +24,11 @@ const urlOk = (src, u) => {
     return false;
   }
 };
-// Adresse téléchargeable par l'application : http(s) ou ftp. RTMP et RTSP sont des flux : lecture seule.
-const fileOk = (src, u) => urlOk(src, u) && /^(https?|ftp):/i.test(String(u));
+// Adresse téléchargeable par l'application : http(s) uniquement.
+// Le gestionnaire de téléchargements (app/lib/core/downloads.dart) ne sait pas
+// gérer le FTP : un fichier FTP marqué "téléchargeable" échouerait à coup sûr.
+// RTMP et RTSP restent des flux : lecture seule, jamais téléchargeables.
+const fileOk = (src, u) => urlOk(src, u) && /^https?:/i.test(String(u));
 // Bandes dessinées / webtoons : fichiers .cbz (archive d'images) ou liste de pages (images)
 const COMIC_FILE = /\.cbz(?:[?#].*)?$/i;
 const pagesOf = (src, v) =>
@@ -33,7 +37,7 @@ const pagesOf = (src, v) =>
     .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && urlOk(src, u))
     .slice(0, 300);
 const pickKind = (k, pages, files) =>
-  ['video', 'audio', 'podcast', 'comic'].includes(k)
+  ['video', 'audio', 'podcast', 'comic', 'webtoon'].includes(k)
     ? k
     : pages.length || files.some((f) => COMIC_FILE.test(f.name || f.url || ''))
       ? 'comic'
@@ -583,7 +587,8 @@ export const CONNECTORS = {
   partner_feed: partner,
   radio,
   jamendo,
-  youtube
+  youtube,
+  moviebox
 };
 
 // Liste des types pour le formulaire d'administration
