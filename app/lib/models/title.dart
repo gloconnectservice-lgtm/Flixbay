@@ -170,6 +170,7 @@ class SearchHit {
     this.downloadable = false,
     this.files = const [],
     this.pages = const [],
+    this.free = false,
     this.streamUrl,
     this.youtubeId,
     this.detailId,
@@ -179,10 +180,15 @@ class SearchHit {
   final String? type, poster, streamUrl, youtubeId, detailId;
   final bool downloadable;
   final List<MediaFile> files;
-  final List<String> pages; // images d'un chapitre (webtoon) lisibles dans l'appli
+  /// URLs des planches (BD / webtoon) fournies par le catalogue partenaire.
+  final List<String> pages;
+
+  /// Contenu domaine public / Creative Commons : toujours gratuit.
+  final bool free;
+
+  bool get isComic => kind == 'comic';
 
   bool get isCatalog => kind == 'catalog';
-  bool get isComic => kind == 'comic';
 
   factory SearchHit.fromJson(Map<String, dynamic> j) => SearchHit(
         id: j['id'],
@@ -194,7 +200,12 @@ class SearchHit {
         note: j['note'] ?? '',
         downloadable: j['downloadable'] == true,
         files: (j['files'] as List? ?? []).map((e) => MediaFile.fromJson(e)).toList(),
-        pages: (j['pages'] as List? ?? []).whereType<String>().toList(),
+        free: j['free'] == true,
+        pages: (j['pages'] as List? ?? [])
+            .map((e) => e is String ? e : (e is Map ? (e['url'] ?? '').toString() : e.toString()))
+            .where((u) => u.startsWith('http'))
+            .toList()
+            .cast<String>(),
         streamUrl: j['streamUrl'],
         youtubeId: j['youtubeId'],
         detailId: j['detailId'],
