@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../core/downloads.dart';
 import '../core/theme.dart';
+import '../features/subscription/access.dart';
+import '../features/subscription/subscription_models.dart' as sub;
 import '../models/title.dart';
 import '../providers/data.dart';
 import '../widgets/poster.dart';
@@ -158,7 +160,25 @@ class _FileRow extends ConsumerWidget {
 
   String get _dlId => '${detail.item.id}::${file.name}';
 
+  /// Contenu libre (Internet Archive / domaine public / Creative Commons) :
+  /// toujours accessible. Tout autre fichier demande un abonnement.
+  bool get _free =>
+      detail.item.id.startsWith('archive:') || detail.license.isNotEmpty;
+
+  Future<void> _play(BuildContext context, WidgetRef ref) async {
+    if (!_free && !await ensureAccess(context, ref, sub.ContentType.video)) return;
+    if (!context.mounted) return;
+    context.push('/player', extra: {
+      'title': detail.item.title,
+      'source': file.url,
+      'local': false,
+      'poster': detail.item.poster,
+    });
+  }
+
   Future<void> _download(BuildContext context, WidgetRef ref) async {
+    if (!_free && !await ensureAccess(context, ref, sub.ContentType.download)) return;
+    if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -209,11 +229,7 @@ class _FileRow extends ConsumerWidget {
         IconButton(
           tooltip: 'Regarder en ligne',
           icon: const Icon(Icons.play_arrow),
-          onPressed: () => context.push('/player', extra: {
-            'title': detail.item.title,
-            'source': file.url,
-            'local': false,
-          }),
+          onPressed: () => _play(context, ref),
         ),
         IconButton(
           tooltip: done ? 'Déjà téléchargé' : 'Télécharger',

@@ -49,6 +49,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/admin/sources'),
               ),
+              ListTile(
+                leading: const Icon(Icons.settings_ethernet),
+                title: const Text('Moteur MovieBox'),
+                subtitle: const Text('Régler et tester les appels MovieBoxEngine'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/admin/engine'),
+              ),
               const SizedBox(height: 12),
               const Text(
                 'La publication de vos propres vidéos et mangas arrivera avec le stockage R2.',

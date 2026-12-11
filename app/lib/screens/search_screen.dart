@@ -5,9 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/downloads.dart';
 import '../core/theme.dart';
+import '../features/subscription/access.dart';
+import '../features/subscription/subscription_models.dart';
 import '../models/title.dart';
 import '../providers/data.dart';
 import '../widgets/poster.dart';
+import 'comic_reader_screen.dart';
 
 final searchAllProvider =
     FutureProvider.family<List<SearchHit>, String>((ref, q) async {
@@ -78,26 +81,46 @@ class _HitRow extends ConsumerWidget {
         return Icons.radio;
       case 'tv':
         return Icons.live_tv;
-      case 'comic':
-        return Icons.menu_book;
       case 'catalog':
         return Icons.movie_outlined;
+      case 'comic':
+      case 'webtoon':
+        return Icons.menu_book;
       default:
         return Icons.play_circle_outline;
     }
   }
 
-  void _open(BuildContext context) {
+  /// Droit nécessaire pour ouvrir ce résultat (null = libre).
+  ContentType? get _required {
+    switch (hit.kind) {
+      case 'catalog':
+      case 'audio':
+      case 'podcast':
+        return null;
+      case 'radio':
+        return ContentType.radio;
+      case 'tv':
+        return ContentType.tv;
+      case 'webtoon':
+        return ContentType.webtoon;
+      case 'comic':
+        return ContentType.comic;
+      default:
+        return hit.free ? null : ContentType.video;
+    }
+  }
+
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
     if (hit.isCatalog) {
       context.push('/title/${hit.id}');
       return;
     }
-    if (hit.isComic) {
-      if (hit.pages.isNotEmpty) {
-        context.push('/reader', extra: {'title': hit.title, 'pages': hit.pages});
-      } else {
-        _snack(context, 'Téléchargez ce titre pour le lire dans l’appli.');
-      }
+    final need = _required;
+    if (need != null && !await ensureAccess(context, ref, need)) return;
+    if (!context.mounted) return;
+    if (hit.kind == 'comic' || hit.kind == 'webtoon') {
+      openComicHit(context, hit);
       return;
     }
     if (hit.youtubeId != null) {
@@ -106,7 +129,21 @@ class _HitRow extends ConsumerWidget {
     }
     final url = hit.streamUrl ?? (hit.files.isNotEmpty ? hit.files.first.url : null);
     if (url != null) {
-      context.push('/player', extra: {'title': hit.title, 'source': url, 'local': false});
+      if (hit.kind == 'radio' || hit.kind == 'podcast' || hit.kind == 'audio') {
+        context.push('/audio', extra: {
+          'title': hit.title,
+          'url': url,
+          'isLive': hit.kind == 'radio',
+          'subtitle': hit.note,
+        });
+        return;
+      }
+      context.push('/player', extra: {
+        'title': hit.title,
+        'source': url,
+        'local': false,
+        'poster': hit.poster,
+      });
     } else if (hit.detailId != null) {
       context.push('/title/${hit.detailId}');
     }
@@ -116,6 +153,14 @@ class _HitRow extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _download(BuildContext context, WidgetRef ref) async {
+    // Webtoon / BD : réservés Premium ; autres contenus : téléchargement Standard ou Premium.
+    final need = hit.kind == 'webtoon'
+        ? ContentType.webtoon
+        : hit.kind == 'comic'
+            ? ContentType.comic
+            : ContentType.download;
+    if (!hit.free && !await ensureAccess(context, ref, need)) return;
+    if (!context.mounted) return;
     // Webtoon sans fichier : on télécharge directement les pages
     if (hit.pages.isNotEmpty && hit.files.isEmpty) {
       ref.read(downloadsProvider.notifier).start(DownloadItem(
@@ -182,7 +227,7 @@ class _HitRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final subtitle = [if (hit.year.isNotEmpty) hit.year, if (hit.note.isNotEmpty) hit.note].join(' • ');
     return InkWell(
-      onTap: () => _open(context),
+      onTap: () => _open(context, ref),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         child: Row(children: [

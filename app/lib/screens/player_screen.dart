@@ -1,20 +1,40 @@
 import 'dart:io';
+import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import '../core/theme.dart';
 
 /// Lecteur vidéo : fichier téléchargé (hors ligne) ou lecture en ligne.
+///
+/// Reprend l'esprit de l'écran "Watch" d'origine (page.tsx) adapté au
+/// projet Flixbay réel :
+///  - pas de sélecteur de qualité ni d'authentification OTP : l'API Flixbay
+///    n'a ni comptes premium ni flux à plusieurs résolutions (chaque titre
+///    propose au plus quelques fichiers de tailles différentes, déjà gérés
+///    par detail_screen.dart) ;
+///  - pas de proxy de sous-titres : aucune dépendance de sous-titres n'est
+///    installée dans pubspec.yaml. Si tu veux des sous-titres, ajoute le
+///    paquet `subtitle` (ou la prise en charge native de `chewie`) et
+///    dis-le-moi, je câblerai l'écran dessus ;
+///  - VLC/MPV (lecteurs desktop) sont remplacés par un bouton "Lecteur
+///    externe" qui ouvre VLC sur Android si disponible, sinon le
+///    sélecteur d'applications du système. Disponible seulement pour les
+///    flux en ligne (un fichier local nécessiterait un FileProvider dédié).
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
     super.key,
     required this.title,
     required this.source,
     required this.local,
+    this.poster,
   });
 
   final String title, source;
   final bool local;
+  final String? poster; // facultatif : affiché en fond avant le lancement
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -24,10 +44,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
   VideoPlayerController? _video;
   ChewieController? _chewie;
   String? _error;
+  bool _started = false; // tap-to-play pour les flux en ligne (économie de data)
 
   @override
   void initState() {
     super.initState();
+    // Hors ligne : la data est déjà consommée, on lance tout de suite.
+    if (widget.local) _start();
+  }
+
+  void _start() {
+    setState(() => _started = true);
     _init();
   }
 
@@ -55,6 +82,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  Future<void> _openExternal() async {
+    final uri = Uri.tryParse(widget.source);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Lecteur externe indisponible pour ce fichier.')));
+      return;
+    }
+    try {
+      if (Platform.isAndroid) {
+        final intentUri = Uri.parse(
+            'intent:${widget.source}#Intent;type=video/*;action=android.intent.action.VIEW;package=org.videolan.vlc;end');
+        if (await canLaunchUrl(intentUri)) {
+          await launchUrl(intentUri);
+          return;
+        }
+      }
+      // VLC absent ou iOS : on laisse le système proposer une application installée.
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Impossible d’ouvrir un lecteur externe. Vérifiez qu’une application vidéo est installée.')));
+      }
+    }
+  }
+
   @override
   void dispose() {
     _chewie?.dispose();
@@ -66,18 +120,75 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     final err = _error;
     final ch = _chewie;
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
+        backgroundColor: Colors.black,
         title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (!widget.local)
+            IconButton(
+              tooltip: 'Ouvrir dans un lecteur externe',
+              icon: const Icon(Icons.open_in_new),
+              onPressed: _openExternal,
+            ),
+        ],
       ),
       body: Center(
         child: err != null
-            ? Padding(padding: const EdgeInsets.all(24), child: Text(err))
-            : ch == null
-                ? const CircularProgressIndicator(color: kRed)
-                : Chewie(controller: ch),
+            ? Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.error_outline, color: kRed, size: 40),
+                  const SizedBox(height: 12),
+                  Text(err, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: _start, child: const Text('Réessayer')),
+                ]),
+              )
+            : !_started
+                ? _TapToPlay(poster: widget.poster, onTap: _start)
+                : ch == null
+                    ? const CircularProgressIndicator(color: kRed)
+                    : Chewie(controller: ch),
       ),
+    );
+  }
+}
+
+/// Écran d'attente avant le lancement d'un flux en ligne : affiche l'affiche
+/// du titre en fond flouté et un bouton lecture, pour ne charger la vidéo
+/// qu'une fois l'utilisateur prêt (cohérent avec le mode éco-data de l'appli).
+class _TapToPlay extends StatelessWidget {
+  const _TapToPlay({required this.onTap, this.poster});
+  final VoidCallback onTap;
+  final String? poster;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(fit: StackFit.expand, children: [
+        if (poster != null)
+          ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: CachedNetworkImage(
+              imageUrl: poster!,
+              fit: BoxFit.cover,
+              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+            ),
+          ),
+        Container(color: Colors.black54),
+        Center(
+          child: Container(
+            width: 84,
+            height: 84,
+            decoration: const BoxDecoration(color: kRed, shape: BoxShape.circle),
+            child: const Icon(Icons.play_arrow, color: Colors.white, size: 44),
+          ),
+        ),
+      ]),
     );
   }
 }

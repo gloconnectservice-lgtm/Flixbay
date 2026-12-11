@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../models/title.dart';
 import '../providers/feed.dart';
 import '../providers/settings.dart';
+import 'shortcuts_row.dart';
 import '../widgets/logo.dart';
 import '../widgets/poster.dart';
 
@@ -56,6 +57,7 @@ class HomeScreen extends ConsumerWidget {
                 : null;
             return ListView(padding: EdgeInsets.zero, children: [
               if (hero != null) _Hero(hero),
+              const ShortcutsRow(),
               if (warn)
                 Container(
                   color: kDeepRed,

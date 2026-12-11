@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
 import '../providers/data.dart';
 import '../providers/session.dart';
+import '../features/subscription/access.dart';
+import '../features/subscription/subscription_riverpod.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
@@ -135,6 +137,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               style: TextStyle(color: Colors.white70, fontSize: 12)),
         ),
         const SizedBox(height: 24),
+        const _PlanCard(),
+        const SizedBox(height: 8),
         // Visible uniquement pour l'administrateur (le serveur contrôle l'accès réel)
         if (s.isAdmin)
           ListTile(
@@ -153,4 +157,29 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           label: const Text('Me déconnecter'),
         ),
       ];
+}
+
+
+/// Plan d'abonnement actuel et date d'expiration.
+class _PlanCard extends ConsumerWidget {
+  const _PlanCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sub = ref.watch(subscriptionProvider);
+    final end = sub.info.endDate;
+    final isFree = sub.plan.name == 'free';
+    final subtitle = isFree || end == null
+        ? 'Vidéos libres de droits uniquement.'
+        : 'Expire le ${end.day.toString().padLeft(2, '0')}/${end.month.toString().padLeft(2, '0')}/${end.year} (${sub.info.daysRemaining} j)';
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.workspace_premium, color: kRed),
+        title: Text('Abonnement : ${planLabel(sub.plan)}'),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push('/paywall'),
+      ),
+    );
+  }
 }

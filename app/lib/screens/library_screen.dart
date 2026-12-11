@@ -117,8 +117,18 @@ class DownloadsView extends ConsumerWidget {
                       onPressed: () async {
                         final path = await n.localPath(d);
                         if (!context.mounted) return;
-                        if (d.isComic) {
+                        if (d.pages.isNotEmpty) {
+                          // Webtoon téléchargé page par page : dossier d'images
                           context.push('/reader', extra: {'title': d.title, 'path': path});
+                          return;
+                        }
+                        if (d.fileName.toLowerCase().endsWith('.cbz')) {
+                          context.push('/reader', extra: {
+                            'title': d.title,
+                            'source': path,
+                            'local': true,
+                            'vertical': false,
+                          });
                           return;
                         }
                         context.push('/player', extra: {
