@@ -3,18 +3,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'core/theme.dart';
+import 'features/subscription/paywall_screen.dart';
+import 'features/subscription/subscription_models.dart';
 import 'screens/account_screen.dart';
 import 'screens/admin_screen.dart';
+import 'screens/admin_engine_screen.dart';
 import 'screens/admin_sources_screen.dart';
 import 'screens/detail_screen.dart';
 import 'screens/free_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/player_screen.dart';
-import 'screens/reader_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/youtube_screen.dart';
+import 'screens/audio_player_screen.dart';
+import 'screens/radio_screen.dart';
+import 'screens/tv_screen.dart';
+import 'screens/podcasts_screen.dart';
+import 'screens/comics_hub_screen.dart';
+import 'screens/comic_reader_screen.dart';
+import 'screens/reader_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,19 +40,17 @@ final _router = GoRouter(routes: [
   GoRoute(path: '/account', builder: (_, __) => const AccountScreen()),
   GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
   GoRoute(path: '/admin/sources', builder: (_, __) => const AdminSourcesScreen()),
+  GoRoute(path: '/admin/engine', builder: (_, __) => const AdminEngineScreen()),
   GoRoute(
       path: '/yt/:id',
       builder: (_, state) => YoutubeScreen(state.pathParameters['id']!)),
+  GoRoute(path: '/radio', builder: (_, __) => const RadioScreen()),
+  GoRoute(path: '/tv', builder: (_, __) => const TvScreen()),
+  GoRoute(path: '/podcasts', builder: (_, __) => const PodcastsScreen()),
+  GoRoute(path: '/comics', builder: (_, __) => const ComicsHubScreen()),
   GoRoute(
-    path: '/reader',
-    builder: (_, state) {
-      final m = state.extra as Map<String, dynamic>;
-      return ReaderScreen(
-        title: m['title'] as String,
-        pages: (m['pages'] as List?)?.cast<String>() ?? const [],
-        localPath: m['path'] as String?,
-      );
-    },
+    path: '/paywall',
+    builder: (_, state) => PaywallScreen(lockedContent: state.extra is ContentType ? state.extra as ContentType : null),
   ),
   GoRoute(
     path: '/player',
@@ -53,6 +60,37 @@ final _router = GoRouter(routes: [
         title: m['title'] as String,
         source: m['source'] as String,
         local: m['local'] as bool,
+        poster: m['poster'] as String?,
+      );
+    },
+  ),
+  GoRoute(
+    path: '/audio',
+    builder: (_, state) {
+      final m = state.extra as Map<String, dynamic>;
+      return AudioPlayerScreen(
+        title: m['title'] as String,
+        url: m['url'] as String,
+        isLive: m['isLive'] as bool? ?? false,
+        subtitle: m['subtitle'] as String? ?? '',
+      );
+    },
+  ),
+  GoRoute(
+    path: '/reader',
+    builder: (_, state) {
+      final m = state.extra as Map<String, dynamic>;
+      final path = m['path'] as String?;
+      if (path != null) {
+        // Webtoon téléchargé page par page (dossier d'images) ou fichier local
+        return ReaderScreen(title: m['title'] as String, localPath: path);
+      }
+      return ComicReaderScreen(
+        title: m['title'] as String,
+        pages: List<String>.from((m['pages'] as List?) ?? const []),
+        vertical: m['vertical'] as bool? ?? true,
+        source: m['source'] as String?,
+        local: m['local'] as bool? ?? false,
       );
     },
   ),
