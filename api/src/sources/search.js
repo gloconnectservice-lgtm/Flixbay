@@ -40,7 +40,8 @@ export function finalize(source, h) {
     streamUrl: h.streamUrl || null,
     youtubeId: h.youtubeId || null,
     detailId: h.detailId || null,
-    pop: Number(h.pop) || 0
+    pop: Number(h.pop) || 0,
+    pri: source.type === 'moviebox' ? 0 : 1 // priorité d'affichage (interne) : MovieBox d'abord
   };
 }
 
@@ -62,9 +63,9 @@ export async function searchAll(q, eco) {
   const settled = await Promise.allSettled(jobs);
   const all = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
-  // Téléchargeables d'abord, puis lisibles, puis fiches du catalogue
-  // puis les plus populaires d'abord (nombre de téléchargements)
-  all.sort((a, b) => rank(a) - rank(b) || (b.pop || 0) - (a.pop || 0));
+  // Résultats MovieBox d'abord, puis : téléchargeables, lisibles, fiches du catalogue,
+  // et les plus populaires d'abord (nombre de téléchargements)
+  all.sort((a, b) => (a.pri ?? 1) - (b.pri ?? 1) || rank(a) - rank(b) || (b.pop || 0) - (a.pop || 0));
 
   const seen = new Set();
   const hits = [];
@@ -72,7 +73,8 @@ export async function searchAll(q, eco) {
     const key = h.kind === 'catalog' ? h.id : `${h.kind}|${norm(h.title)}|${h.year}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    hits.push(h);
+    const { pri, ...clean } = h; // champ interne : non envoyé à l'application
+    hits.push(clean);
   }
   return { hits: hits.slice(0, 80) };
 }
@@ -98,7 +100,8 @@ export async function browseKind(kinds, q = '') {
     const key = `${h.kind}|${norm(h.title)}|${h.year}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    hits.push(h);
+    const { pri, ...clean } = h;
+    hits.push(clean);
   }
   return { hits: hits.slice(0, 120) };
 }
