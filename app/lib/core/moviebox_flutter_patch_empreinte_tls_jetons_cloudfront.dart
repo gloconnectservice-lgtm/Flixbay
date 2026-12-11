@@ -159,7 +159,7 @@ class MovieBoxEngine {
       throw HttpException('Native CDN a renvoyé ${response.statusCode}');
     }
     final body =
-        jsonDecode(utf8.decodeStream(response)) as Map<String, dynamic>;
+         jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
     final rawFlows = (body['streams'] as List<dynamic>? ?? <dynamic>[])
         .cast<Map<String, dynamic>>();
 
