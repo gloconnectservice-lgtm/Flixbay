@@ -25,7 +25,7 @@ class MovieBoxService {
   /// MovieBoxEngine.instance.getFlows(...) : renvoie le nombre de flux trouvés.
   /// (Les champs d'un MovieBoxFlow seront branchés sur le lecteur à l'étape suivante.)
   static Future<int> flowCount({required String contentId, required String secretKey}) async {
-    final flows = await MovieBoxEngine.instance.getFlows(contentId);
+   final flows = await MovieBoxEngine.instance.getFlows(contentId: contentId);
     return flows.length;
   }
 
