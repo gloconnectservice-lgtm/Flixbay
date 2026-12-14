@@ -13,21 +13,31 @@ const TV_COUNTRIES = [
   ['sn', 'Sénégal'], ['ci', 'Côte d’Ivoire'], ['cm', 'Cameroun'], ['cd', 'RD Congo'], ['cg', 'Congo'],
   ['ga', 'Gabon'], ['ml', 'Mali'], ['bf', 'Burkina Faso'], ['tg', 'Togo'], ['bj', 'Bénin'],
   ['gn', 'Guinée'], ['mg', 'Madagascar'], ['ht', 'Haïti'], ['ma', 'Maroc'], ['dz', 'Algérie'],
-  ['tn', 'Tunisie'], ['us', 'États-Unis'], ['uk', 'Royaume-Uni'], ['es', 'Espagne'], ['pt', 'Portugal'],
+  ['tn', 'Tunisie'], ['mc', 'Monaco'], ['ne', 'Niger'], ['td', 'Tchad'], ['mr', 'Mauritanie'],
+  ['rw', 'Rwanda'], ['bi', 'Burundi'], ['dj', 'Djibouti'], ['km', 'Comores'], ['cf', 'Centrafrique'],
+  ['us', 'États-Unis'], ['uk', 'Royaume-Uni'], ['es', 'Espagne'], ['pt', 'Portugal'],
   ['de', 'Allemagne'], ['it', 'Italie'], ['br', 'Brésil'], ['jp', 'Japon'], ['kr', 'Corée du Sud']
 ];
+
+// Chaînes TV par langue : toutes les chaînes en français, quel que soit le pays
+const TV_LANGUAGES = [['fra', 'Français']];
 
 // Chaînes TV par thème
 const TV_CATEGORIES = [
   ['news', 'Info'], ['kids', 'Enfants'], ['music', 'Musique'], ['sports', 'Sport'],
   ['documentary', 'Documentaires'], ['education', 'Éducation'], ['culture', 'Culture'],
-  ['science', 'Sciences'], ['animation', 'Animation'], ['weather', 'Météo']
+  ['science', 'Sciences'], ['animation', 'Animation'], ['weather', 'Météo'],
+  ['family', 'Famille'], ['general', 'Généraliste']
 ];
 
 // Radios en direct : base mondiale « Radio Browser » (code pays ; vide = monde entier)
 const RADIO = [
   ['', 'Monde'], ['FR', 'France'], ['BE', 'Belgique'], ['CH', 'Suisse'], ['CA', 'Canada'],
-  ['SN', 'Sénégal'], ['CI', 'Côte d’Ivoire'], ['CM', 'Cameroun'], ['MA', 'Maroc']
+  ['SN', 'Sénégal'], ['CI', 'Côte d’Ivoire'], ['CM', 'Cameroun'], ['MA', 'Maroc'],
+  ['DZ', 'Algérie'], ['TN', 'Tunisie'], ['LU', 'Luxembourg'], ['MC', 'Monaco'], ['BJ', 'Bénin'],
+  ['TG', 'Togo'], ['GA', 'Gabon'], ['ML', 'Mali'], ['BF', 'Burkina Faso'], ['GN', 'Guinée'],
+  ['MG', 'Madagascar'], ['HT', 'Haïti'], ['CD', 'RD Congo'], ['CG', 'Congo'], ['NE', 'Niger'],
+  ['TD', 'Tchad'], ['US', 'États-Unis'], ['GB', 'Royaume-Uni'], ['ES', 'Espagne'], ['BR', 'Brésil']
 ];
 
 // Podcasts (flux RSS publics de Radio France) : lecture seulement par défaut.
@@ -73,9 +83,14 @@ export function buildSeedList() {
   const tv = (name, value) => ({ name, type: 'live_tv', value, license: 'iptv-org', downloadable: false, allowHttp: true });
   return [
     ...TV_COUNTRIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/countries/${c}.m3u`)),
+    ...TV_LANGUAGES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/languages/${c}.m3u`)),
     ...TV_CATEGORIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/categories/${c}.m3u`)),
     ...RADIO.map(([c, n]) => ({ name: `Radios • ${n}`, type: 'radio', value: c, license: '', downloadable: false })),
     ...PODCASTS.map(([n, u]) => ({ name: n, type: 'rss', value: u, license: 'Radio France', downloadable: false })),
+    // Musique libre (Creative Commons). Nécessite la variable JAMENDO_CLIENT_ID sur Render ; sans clé, la source reste muette.
+    { name: 'Jamendo • Musique libre', type: 'jamendo', value: '', license: 'Creative Commons (Jamendo)', downloadable: false },
+    // BD libres (fichiers .cbz sous licence libre, vérifiés un par un).
+    { name: 'BD libres • Internet Archive', type: 'internet_archive_comics', value: '', license: 'Licences libres (vérifiées par BD)', downloadable: false },
     ...TELEGRAM.map(([n, u]) => ({ name: n, type: 'telegram', value: u, license: 'Contenu de l’administrateur', downloadable: true })),
     ...YOUTUBE.map(([n, u]) => ({ name: n, type: 'youtube', value: u, license: '', downloadable: false }))
   ];
