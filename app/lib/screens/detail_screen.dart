@@ -118,6 +118,7 @@ class _TrailerBoxState extends State<TrailerBox> {
         params: const YoutubePlayerParams(
           showFullscreenButton: true,
           strictRelatedVideos: true,
+          origin: 'https://com.flixbay.moviebay',
         ),
       );
     });

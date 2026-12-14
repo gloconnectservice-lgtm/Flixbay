@@ -265,13 +265,11 @@ class _HitRow extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           if (hit.downloadable)
-            FilledButton(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
+            IconButton.filled(
+              tooltip: 'Télécharger',
+              style: IconButton.styleFrom(backgroundColor: kRed),
               onPressed: () => _download(context, ref),
-              child: const Text('Télécharger'),
+              icon: const Icon(Icons.download, color: Colors.white),
             )
           else
             Icon(hit.isCatalog ? Icons.chevron_right : _icon, color: Colors.white54),
