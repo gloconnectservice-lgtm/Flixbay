@@ -3,6 +3,7 @@ import { searchFree } from '../services/archive.js';
 import { cached } from '../db.js';
 import { assertPublicHttps, assertAllowedUrl, allowedSchemes, safeFetchText, httpError } from './safe.js';
 import { moviebox } from './moviebox.js';
+import { telegram } from './telegram.js';
 
 // Chaque connecteur a la même forme :
 //   meta     : description pour le formulaire d'administration
@@ -291,17 +292,60 @@ const jamendo = {
   }
 };
 
-// ---------- Chaîne YouTube (lecture seule, clé requise) ----------
+// ---------- Chaîne YouTube (lecture seule) ----------
+// Accepte le lien de la chaîne (youtube.com/@nom ou /channel/UC…) ou l'identifiant UC….
+// Sans clé : lit le flux public de la chaîne (15 dernières vidéos). Avec YOUTUBE_API_KEY : 50 dernières.
+const YT_ID = /^UC[A-Za-z0-9_-]{22}$/;
+async function resolveYoutubeHandle(handle) {
+  const key = process.env.YOUTUBE_API_KEY;
+  if (key) {
+    const u = new URL('https://www.googleapis.com/youtube/v3/channels');
+    u.searchParams.set('part', 'id');
+    u.searchParams.set('forHandle', handle);
+    u.searchParams.set('key', key);
+    const id = (await getJson(u)).items?.[0]?.id;
+    if (id && YT_ID.test(id)) return id;
+  }
+  try {
+    const html = await safeFetchText(`https://www.youtube.com/${handle}`, { maxBytes: 3_000_000 });
+    const m = html.match(/"(?:channelId|externalId)":"(UC[A-Za-z0-9_-]{22})"/) || html.match(/channel_id=(UC[A-Za-z0-9_-]{22})/);
+    if (m) return m[1];
+  } catch {
+    /* on retombe sur le message ci-dessous */
+  }
+  throw httpError(400, 'Chaîne introuvable. Collez plutôt le lien de la forme youtube.com/channel/UC… (menu de la chaîne → Partager).');
+}
+export function parseYoutubeFeed(xml) {
+  const dec = (t) => String(t || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
+  return String(xml)
+    .split('<entry>')
+    .slice(1)
+    .map((e) => ({
+      id: (e.match(/<yt:videoId>([^<]+)<\/yt:videoId>/) || [])[1],
+      title: dec((e.match(/<title>([^<]*)<\/title>/) || [])[1]).slice(0, 200),
+      date: (e.match(/<published>([^<]+)<\/published>/) || [])[1] || '',
+      poster: (e.match(/<media:thumbnail[^>]*\burl="([^"]+)"/) || [])[1] || null
+    }))
+    .filter((i) => i.id && i.title);
+}
 const youtube = {
-  meta: { auto: true, label: 'Chaîne YouTube (lecture seule)', valueLabel: 'Identifiant de chaîne (UC…)', valueHint: 'UCxxxxxxxxxxxxxxxxxxxxxx', valueRequired: true, env: ['YOUTUBE_API_KEY'], streamOnly: true },
+  meta: { auto: true, label: 'Chaîne YouTube (lecture seule)', valueLabel: 'Lien de la chaîne', valueHint: 'https://www.youtube.com/@machaine', valueRequired: true, env: [], streamOnly: true },
   async validate(v) {
-    if (!/^UC[A-Za-z0-9_-]{22}$/.test(v)) throw httpError(400, 'Identifiant de chaîne invalide (commence par UC, 24 caractères)');
-    return v;
+    const s = String(v || '').trim();
+    if (YT_ID.test(s)) return s;
+    const ch = s.match(/youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})/);
+    if (ch) return ch[1];
+    const h = s.match(/(?:youtube\.com\/)?(@[A-Za-z0-9._-]{3,60})/);
+    if (h) return resolveYoutubeHandle(h[1]);
+    throw httpError(400, 'Lien invalide : collez le lien de votre chaîne (youtube.com/@nom ou youtube.com/channel/UC…).');
   },
   async search(source, q) {
     const key = process.env.YOUTUBE_API_KEY;
-    if (!key) throw httpError(400, 'Clé manquante : ajoutez YOUTUBE_API_KEY dans Render');
     const items = await cached(`yt:${source.value}`, 1800, async () => {
+      if (!key) {
+        const xml = await safeFetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${source.value}`, { maxBytes: 2_000_000 });
+        return parseYoutubeFeed(xml);
+      }
       const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
       u.searchParams.set('part', 'snippet');
       u.searchParams.set('playlistId', `UU${source.value.slice(2)}`);
@@ -352,6 +396,46 @@ const directLink = {
   }
 };
 
+
+// ---------- Playlists M3U (liste de chaînes TV / radios) ----------
+// .m3u8 = un flux unique ; .m3u = une liste de chaînes (format utilisé par iptv-org, etc.)
+const PLAYLIST_EXT = /\.m3u(?:[?#].*)?$/i;
+function parseM3u(text) {
+  const out = [];
+  let cur = null;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('#EXTINF')) {
+      const name = line.includes(',') ? line.slice(line.lastIndexOf(',') + 1).trim() : '';
+      const attr = (k) => (line.match(new RegExp(`${k}="([^"]*)"`, 'i')) || [])[1] || '';
+      cur = { name: name || attr('tvg-name'), logo: attr('tvg-logo'), group: attr('group-title') };
+    } else if (!line.startsWith('#') && cur) {
+      out.push({ ...cur, url: line });
+      cur = null;
+    }
+  }
+  return out;
+}
+async function playlistHits(source, q, kind) {
+  const list = await cached(`m3u:${source.value}`, 3600, async () =>
+    parseM3u(await safeFetchText(source.value, { maxBytes: 8_000_000 })).slice(0, 2000)
+  );
+  return list
+    .filter((c) => c.name && urlOk(source, c.url) && matches(q, c.name, c.group))
+    .slice(0, 100)
+    .map((c, n) => ({
+      ref: `${n}-${c.name.slice(0, 30)}`,
+      kind,
+      title: c.name.slice(0, 120),
+      year: '',
+      poster: c.logo && urlOk(source, c.logo) ? c.logo : null,
+      note: c.group || source.license || '',
+      downloadable: false,
+      streamUrl: c.url
+    }));
+}
+
 // ---------- Chaîne de télé / radio ajoutée à la main (flux en direct, lecture seule) ----------
 const liveStream = (label, kind, hint) => ({
   meta: { auto: false, label, valueLabel: 'Adresse du flux', valueHint: hint, valueRequired: true, env: [], streamOnly: true },
@@ -360,7 +444,10 @@ const liveStream = (label, kind, hint) => ({
     return v;
   },
   async search(source, q) {
-    if (!urlOk(source, source.value) || !matches(q, source.name)) return [];
+    if (!urlOk(source, source.value)) return [];
+    // Une playlist .m3u (ex. iptv-org) contient PLUSIEURS chaînes : on les lit une par une.
+    if (PLAYLIST_EXT.test(source.value)) return playlistHits(source, q, kind);
+    if (!matches(q, source.name)) return [];
     return [{
       ref: '0', kind, title: source.name, year: '', poster: null,
       note: source.license || '', downloadable: false, streamUrl: source.value
@@ -588,7 +675,8 @@ export const CONNECTORS = {
   radio,
   jamendo,
   youtube,
-  moviebox
+  moviebox,
+  telegram
 };
 
 // Liste des types pour le formulaire d'administration
