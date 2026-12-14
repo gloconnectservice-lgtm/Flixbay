@@ -44,6 +44,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   VideoPlayerController? _video;
   ChewieController? _chewie;
   String? _error;
+  String? _detail; // cause technique affichée sous l'erreur (diagnostic)
   bool _started = false; // tap-to-play pour les flux en ligne (économie de data)
 
   @override
@@ -59,6 +60,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _init() async {
+    // Réessayer : efface l'erreur précédente (sinon elle restait affichée même si la lecture réussissait).
+    if (_error != null) setState(() { _error = null; _detail = null; });
     try {
       final v = widget.local
           ? VideoPlayerController.file(File(widget.source))
@@ -78,7 +81,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         );
       });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Lecture impossible.');
+      if (mounted) {
+        final host = Uri.tryParse(widget.source)?.host ?? '';
+        var why = e.toString().replaceAll(RegExp(r'\s+'), ' ');
+        if (why.length > 160) why = why.substring(0, 160);
+        setState(() {
+          _error = 'Lecture impossible.';
+          _detail = host.isEmpty ? why : '$host — $why';
+        });
+      }
     }
   }
 
@@ -143,6 +154,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const Icon(Icons.error_outline, color: kRed, size: 40),
                   const SizedBox(height: 12),
                   Text(err, textAlign: TextAlign.center),
+                  if (_detail != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_detail!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                  ],
                   const SizedBox(height: 16),
                   FilledButton(onPressed: _start, child: const Text('Réessayer')),
                 ]),

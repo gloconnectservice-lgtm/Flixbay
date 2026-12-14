@@ -30,6 +30,15 @@ class _TvBody extends ConsumerStatefulWidget {
 class _TvBodyState extends ConsumerState<_TvBody> {
   String _q = '';
 
+  // Thèmes : le mot-clé filtre sur le nom ou la catégorie de la chaîne (playlists iptv-org).
+  static const _themes = <(String, String)>[
+    ('Tout', ''),
+    ('Journal', 'news'),
+    ('Jeunesse', 'kids'),
+    ('Sport', 'sports'),
+    ('Documentaire', 'documentary'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(tvProvider(_q));
@@ -43,6 +52,24 @@ class _TvBodyState extends ConsumerState<_TvBody> {
             border: OutlineInputBorder(),
           ),
           onSubmitted: (v) => setState(() => _q = v.trim()),
+        ),
+      ),
+      SizedBox(
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            for (final t in _themes)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(t.$1),
+                  selected: _q == t.$2,
+                  onSelected: (_) => setState(() => _q = t.$2),
+                ),
+              ),
+          ],
         ),
       ),
       const Padding(
