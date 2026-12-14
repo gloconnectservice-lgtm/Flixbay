@@ -30,7 +30,12 @@ class _YoutubeBoxState extends State<YoutubeBox> {
     final c = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: true,
-      params: const YoutubePlayerParams(showFullscreenButton: true),
+      // YouTube exige que le lecteur indique qui l'intègre (erreurs 152/153 sinon).
+      // Avec la version 6.x du paquet, on donne l'identifiant de l'application comme origine.
+      params: const YoutubePlayerParams(
+        showFullscreenButton: true,
+        origin: 'https://com.flixbay.moviebay',
+      ),
     );
     setState(() {
       _c = c;
