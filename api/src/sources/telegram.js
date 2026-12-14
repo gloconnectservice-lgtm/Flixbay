@@ -65,7 +65,16 @@ export const telegram = {
     const query = String(q || '').trim().slice(0, 100);
     const url = `https://t.me/s/${name}${query ? `?q=${encodeURIComponent(query)}` : ''}`;
     const html = await cached(`tgs:${name}:${query.toLowerCase()}`, 300, () => safeFetchText(url, { maxBytes: 3_000_000 }));
-    return parseChannelHtml(html)
+    const total = String(html).split('tgme_widget_message_wrap').length - 1;
+    const playable = parseChannelHtml(html);
+    // Diagnostic (visible dans Admin → Sources → Tester) : sans mot-clé, une page vide a toujours une cause.
+    if (!query && !total) {
+      throw httpError(400, 'Aperçu web indisponible : Telegram ne l’offre que pour les CANAUX publics (pas les groupes).');
+    }
+    if (!query && !playable.length) {
+      throw httpError(400, `${total} message(s) trouvé(s) mais aucune vidéo lisible : fichiers trop gros pour l’aperçu Telegram.`);
+    }
+    return playable
       .slice(0, 20)
       .map((m) => {
         const file = m.video || m.audio;
