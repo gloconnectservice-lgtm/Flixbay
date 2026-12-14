@@ -1,0 +1,82 @@
+// ============================================================================
+// LISTE DES SOURCES AJOUTÉES AUTOMATIQUEMENT AU DÉMARRAGE DU SERVEUR
+// Pour ajouter vos propres liens : complétez TELEGRAM et YOUTUBE tout en bas,
+// déposez le fichier sur GitHub : Render redémarre et ajoute les nouveautés.
+// Une source que vous supprimez dans l'admin ne revient PAS (elle est mémorisée).
+// ============================================================================
+
+const RF = 'https://radiofrance-podcast.net/podcast09/';
+
+// Chaînes TV : playlists publiques « iptv-org » (une playlist = toutes les chaînes d'un pays)
+const TV_COUNTRIES = [
+  ['fr', 'France'], ['be', 'Belgique'], ['ch', 'Suisse'], ['ca', 'Canada'], ['lu', 'Luxembourg'],
+  ['sn', 'Sénégal'], ['ci', 'Côte d’Ivoire'], ['cm', 'Cameroun'], ['cd', 'RD Congo'], ['cg', 'Congo'],
+  ['ga', 'Gabon'], ['ml', 'Mali'], ['bf', 'Burkina Faso'], ['tg', 'Togo'], ['bj', 'Bénin'],
+  ['gn', 'Guinée'], ['mg', 'Madagascar'], ['ht', 'Haïti'], ['ma', 'Maroc'], ['dz', 'Algérie'],
+  ['tn', 'Tunisie'], ['us', 'États-Unis'], ['uk', 'Royaume-Uni'], ['es', 'Espagne'], ['pt', 'Portugal'],
+  ['de', 'Allemagne'], ['it', 'Italie'], ['br', 'Brésil'], ['jp', 'Japon'], ['kr', 'Corée du Sud']
+];
+
+// Chaînes TV par thème
+const TV_CATEGORIES = [
+  ['news', 'Info'], ['kids', 'Enfants'], ['music', 'Musique'], ['sports', 'Sport'],
+  ['documentary', 'Documentaires'], ['education', 'Éducation'], ['culture', 'Culture'],
+  ['science', 'Sciences'], ['animation', 'Animation'], ['weather', 'Météo']
+];
+
+// Radios en direct : base mondiale « Radio Browser » (code pays ; vide = monde entier)
+const RADIO = [
+  ['', 'Monde'], ['FR', 'France'], ['BE', 'Belgique'], ['CH', 'Suisse'], ['CA', 'Canada'],
+  ['SN', 'Sénégal'], ['CI', 'Côte d’Ivoire'], ['CM', 'Cameroun'], ['MA', 'Maroc']
+];
+
+// Podcasts (flux RSS publics de Radio France) : lecture seulement par défaut.
+// Passez « downloadable » à true dans l'admin si la licence du podcast le permet.
+const PODCASTS = [
+  ['Le Masque et la Plume', `${RF}rss_14007.xml`],
+  ['Les Matins de France Culture', `${RF}rss_10075.xml`],
+  ['Les Nouveaux Chemins de la connaissance', `${RF}rss_10467.xml`],
+  ['Les Nuits de France Culture', `${RF}podcast_4ff3693f-6e66-11e5-8e9e-005056a87c89.xml`],
+  ['Sciences chrono', `${RF}podcast_117ba5cb-7234-4a65-b5a6-c5995d5fa9d6.xml`],
+  ['La Méthode scientifique', `${RF}podcast_423b51d8-3f44-4b9a-b906-e0d14bdf0516.xml`],
+  ['La Terre au carré', `${RF}podcast_5e238698-941a-4afc-8883-dbecfda89821.xml`],
+  ['Entendez-vous l’éco ?', `${RF}podcast_3477bc42-e4cd-4f62-b850-7ec999ba810e.xml`],
+  ['Interception', `${RF}rss_14934.xml`],
+  ['Les odyssées', `${RF}podcast_c361798b-d6e3-4282-ba0a-ebb051b9e424.xml`],
+  ['Grand bien vous fasse !', `${RF}podcast_194ca105-7251-497d-b77e-857503381f5c.xml`],
+  ['Very Good Trip', `${RF}podcast_2878dd21-967f-45d9-be44-269ec276df92.xml`],
+  ['Être et savoir', `${RF}podcast_1b064acd-c5f7-4d13-8e9e-cd443fa998dd.xml`],
+  ['Face à l’histoire', `${RF}podcast_277f5490-3243-410b-ac05-ad8ecea5b5be.xml`],
+  ['Bestioles', `${RF}podcast_a80ecbd5-df3d-4c9d-bee7-4e3d9efc1974.xml`],
+  ['Salut l’info !', `${RF}podcast_9f5486b0-38b5-4544-bf49-e24b18bd022c.xml`],
+  ['Zoom Zoom Zen', `${RF}podcast_9c7ba162-d528-46e6-be4e-9140d60fc2c1.xml`],
+  ['Le choix franceinfo', `${RF}rss_21445.xml`],
+  ['France Inter (émissions)', 'https://www.radiofrance.fr/franceinter/rss'],
+  ['France Culture (émissions)', 'https://www.radiofrance.fr/franceculture/rss']
+];
+
+// ----- À COMPLÉTER PAR VOUS ---------------------------------------------------
+// Canaux Telegram PUBLICS à vous : ['Nom affiché', 'https://t.me/moncanal']
+const TELEGRAM = [
+  ['Atlas Flint Master', 'https://t.me/AtlasFlintMaster'],
+  ['Master Flint Atlas', 'https://t.me/MasterFlintAtlas']
+  // ['Mes vidéos IA', 'https://t.me/moncanal'],
+];
+
+// Chaînes YouTube à vous : ['Nom affiché', 'https://www.youtube.com/@machaine']
+const YOUTUBE = [
+  // ['Ma chaîne', 'https://www.youtube.com/@machaine'],
+];
+// -----------------------------------------------------------------------------
+
+export function buildSeedList() {
+  const tv = (name, value) => ({ name, type: 'live_tv', value, license: 'iptv-org', downloadable: false, allowHttp: true });
+  return [
+    ...TV_COUNTRIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/countries/${c}.m3u`)),
+    ...TV_CATEGORIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/categories/${c}.m3u`)),
+    ...RADIO.map(([c, n]) => ({ name: `Radios • ${n}`, type: 'radio', value: c, license: '', downloadable: false })),
+    ...PODCASTS.map(([n, u]) => ({ name: n, type: 'rss', value: u, license: 'Radio France', downloadable: false })),
+    ...TELEGRAM.map(([n, u]) => ({ name: n, type: 'telegram', value: u, license: 'Contenu de l’administrateur', downloadable: true })),
+    ...YOUTUBE.map(([n, u]) => ({ name: n, type: 'youtube', value: u, license: '', downloadable: false }))
+  ];
+}

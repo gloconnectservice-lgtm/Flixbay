@@ -9,6 +9,7 @@ import account from './routes/account.js';
 import legal from './routes/legal.js';
 import feed from './routes/feed.js';
 import sources from './routes/sources.js';
+import { seedSources } from './seed.js';
 import engine from './routes/engine.js';
 
 const app = Fastify({ logger: true });
@@ -33,6 +34,8 @@ app.setErrorHandler((err, req, reply) => {
 
 await initDb();
 await ensureAdmin(app.log);
+// Ajout automatique des sources (TV, radios, podcasts, Telegram, YouTube) : en arrière-plan
+seedSources(app.log);
 await app.register(catalog);
 await app.register(account);
 await app.register(legal);
