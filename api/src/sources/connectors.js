@@ -662,8 +662,64 @@ const webPage = {
   }
 };
 
+// ---------- BD libres de l'Internet Archive (fichiers .cbz, licences libres uniquement) ----------
+// Comme pour les films : sans licence explicite autorisant l'usage commercial
+// (CC BY, CC BY-SA, CC BY-ND, CC0, domaine public), la BD n'est PAS affichée.
+const IA_COMIC_LICENSE = /creativecommons\.org\/(licenses\/(by|by-sa|by-nd)\/|publicdomain\/)/i;
+const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
+const internetArchiveComics = {
+  meta: { auto: true, label: 'Internet Archive (BD libres)', valueLabel: '', valueHint: '', valueRequired: false, env: [], streamOnly: false },
+  async validate() {
+    return '';
+  },
+  async search(source, q) {
+    const clean = String(q || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
+    const query = `${clean ? `(${clean}) AND ` : ''}format:"Comic Book ZIP" AND licenseurl:(*creativecommons*)`;
+    const u = new URL('https://archive.org/advancedsearch.php');
+    u.searchParams.set('q', query);
+    for (const f of ['identifier', 'title', 'year', 'licenseurl', 'downloads']) u.searchParams.append('fl[]', f);
+    u.searchParams.append('sort[]', 'downloads desc');
+    u.searchParams.set('rows', '24');
+    u.searchParams.set('page', '1');
+    u.searchParams.set('output', 'json');
+    const docs = arr((await getJson(u)).response?.docs).filter((d) => IA_COMIC_LICENSE.test(firstOf(d.licenseurl) || ''));
+    const hits = await Promise.all(
+      docs.slice(0, 12).map(async (d) => {
+        try {
+          // Liste des fichiers de l'item (mise en cache 1 h) pour trouver le .cbz
+          const files = await cached(`iacomic:${d.identifier}`, 3600, async () => {
+            const m = await getJson(`https://archive.org/metadata/${encodeURIComponent(d.identifier)}/files`);
+            return arr(m.result)
+              .filter((f) => COMIC_FILE.test(String(f.name || '')))
+              .slice(0, 1)
+              .map((f) => ({ name: String(f.name).split('/').pop(), size: Number(f.size) || 0, path: f.name }));
+          });
+          if (!files.length) return null;
+          const url = `https://archive.org/download/${encodeURIComponent(d.identifier)}/${files[0].path.split('/').map(encodeURIComponent).join('/')}`;
+          const lic = firstOf(d.licenseurl) || '';
+          return {
+            ref: d.identifier,
+            kind: 'comic',
+            title: String(firstOf(d.title) || d.identifier).slice(0, 160),
+            year: String(firstOf(d.year) || ''),
+            poster: `https://archive.org/services/img/${encodeURIComponent(d.identifier)}`,
+            note: ccLabel(lic) || 'Licence libre',
+            downloadable: true,
+            files: [{ name: files[0].name, size: files[0].size, url }],
+            pop: Number(firstOf(d.downloads)) || 0
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    return hits.filter(Boolean);
+  }
+};
+
 export const CONNECTORS = {
   internet_archive: internetArchive,
+  internet_archive_comics: internetArchiveComics,
   wikimedia_commons: commons,
   rss,
   direct_link: directLink,
