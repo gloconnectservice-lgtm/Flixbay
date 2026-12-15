@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/downloads.dart';
 import '../core/theme.dart';
 import '../features/subscription/access.dart';
@@ -125,6 +126,10 @@ class _HitRow extends ConsumerWidget {
     }
     if (hit.youtubeId != null) {
       context.push('/yt/${hit.youtubeId}');
+      return;
+    }
+    if (hit.externalUrl != null) {
+      await launchUrl(Uri.parse(hit.externalUrl!), mode: LaunchMode.externalApplication);
       return;
     }
     final url = hit.streamUrl ?? (hit.files.isNotEmpty ? hit.files.first.url : null);
@@ -269,6 +274,13 @@ class _HitRow extends ConsumerWidget {
               tooltip: 'Télécharger',
               style: IconButton.styleFrom(backgroundColor: kRed),
               onPressed: () => _download(context, ref),
+              icon: const Icon(Icons.download, color: Colors.white),
+            )
+          else if (hit.externalUrl != null)
+            IconButton.filled(
+              tooltip: 'Ouvrir dans Telegram',
+              style: IconButton.styleFrom(backgroundColor: kRed),
+              onPressed: () => launchUrl(Uri.parse(hit.externalUrl!), mode: LaunchMode.externalApplication),
               icon: const Icon(Icons.download, color: Colors.white),
             )
           else
