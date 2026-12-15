@@ -40,8 +40,7 @@ const RADIO = [
   ['TD', 'Tchad'], ['US', 'États-Unis'], ['GB', 'Royaume-Uni'], ['ES', 'Espagne'], ['BR', 'Brésil']
 ];
 
-// Podcasts (flux RSS publics de Radio France) : lecture seulement par défaut.
-// Passez « downloadable » à true dans l'admin si la licence du podcast le permet.
+// Podcasts (flux RSS publics de Radio France) : écoute ET téléchargement.
 const PODCASTS = [
   ['Le Masque et la Plume', `${RF}rss_14007.xml`],
   ['Les Matins de France Culture', `${RF}rss_10075.xml`],
@@ -62,14 +61,37 @@ const PODCASTS = [
   ['Zoom Zoom Zen', `${RF}podcast_9c7ba162-d528-46e6-be4e-9140d60fc2c1.xml`],
   ['Le choix franceinfo', `${RF}rss_21445.xml`],
   ['France Inter (émissions)', 'https://www.radiofrance.fr/franceinter/rss'],
-  ['France Culture (émissions)', 'https://www.radiofrance.fr/franceculture/rss']
+  ['France Culture (émissions)', 'https://www.radiofrance.fr/franceculture/rss'],
+  // Podcasts internationaux (en anglais)
+  ['BBC Global News Podcast', 'https://podcasts.files.bbci.co.uk/p02nq0gn.rss'],
+  ['NPR Up First', 'https://feeds.npr.org/510318/podcast.xml'],
+  ['NPR Planet Money', 'https://feeds.npr.org/510289/podcast.xml'],
+  ['This American Life', 'https://www.thisamericanlife.org/podcast/rss.xml']
+];
+
+// Chaînes 18+ : visibles seulement dans la section « Adulte », de 23 h à 8 h (heure du Bénin)
+const ADULT = [
+  ['Adulte • iptv-org', 'https://iptv-org.github.io/iptv/categories/xxx.m3u']
+];
+
+// Feuilletons : flux RSS (vidéo ou audio) à vous ou libres de droits : ['Nom', 'https://…/flux.xml']
+const SERIES = [
+  // ['Mon feuilleton', 'https://exemple.com/feuilleton.xml'],
 ];
 
 // ----- À COMPLÉTER PAR VOUS ---------------------------------------------------
 // Canaux Telegram PUBLICS à vous : ['Nom affiché', 'https://t.me/moncanal']
 const TELEGRAM = [
   ['Atlas Flint Master', 'https://t.me/AtlasFlintMaster'],
-  ['Master Flint Atlas', 'https://t.me/MasterFlintAtlas']
+  ['Master Flint Atlas', 'https://t.me/MasterFlintAtlas'],
+  ['Anime GingaX', 'https://t.me/Anime_GingaX'],
+  ['Anime chinois', 'https://t.me/animechinois'],
+  ['One Pieces VF', 'https://t.me/One_Pieces_V_F'],
+  ['Tsugai VF', 'https://t.me/Tsugai_VF'],
+  ['Tokyo Revengers S04', 'https://t.me/TOYKO_REVENGER_S04'],
+  ['My Isekai Anime', 'https://t.me/MY_ISEKAI_ANIME'],
+  ['Moi quand je me réincarne en slime VF', 'https://t.me/MoiQuandJeMeReincarneEnSlime_V_F'],
+  ['Tomb Raider S01', 'https://t.me/TomberRaiderS01']
   // ['Mes vidéos IA', 'https://t.me/moncanal'],
 ];
 
@@ -86,7 +108,9 @@ export function buildSeedList() {
     ...TV_LANGUAGES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/languages/${c}.m3u`)),
     ...TV_CATEGORIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/categories/${c}.m3u`)),
     ...RADIO.map(([c, n]) => ({ name: `Radios • ${n}`, type: 'radio', value: c, license: '', downloadable: false })),
-    ...PODCASTS.map(([n, u]) => ({ name: n, type: 'rss', value: u, license: 'Radio France', downloadable: false })),
+    ...PODCASTS.map(([n, u]) => ({ name: n, type: 'rss', value: u, license: 'Radio France', downloadable: true, allowHttp: true })),
+    ...ADULT.map(([n, u]) => ({ name: n, type: 'adult_tv', value: u, license: 'iptv-org', downloadable: false, allowHttp: true })),
+    ...SERIES.map(([n, u]) => ({ name: n, type: 'series_feed', value: u, license: '', downloadable: true, allowHttp: true })),
     // Musique libre (Creative Commons). Nécessite la variable JAMENDO_CLIENT_ID sur Render ; sans clé, la source reste muette.
     { name: 'Jamendo • Musique libre', type: 'jamendo', value: '', license: 'Creative Commons (Jamendo)', downloadable: false },
     // BD libres (fichiers .cbz sous licence libre, vérifiés un par un).
