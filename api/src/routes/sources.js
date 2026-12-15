@@ -57,7 +57,7 @@ export default async function sources(app) {
         type: 'object',
         required: ['kind'],
         properties: {
-          kind: { type: 'string', enum: ['radio', 'tv', 'podcast', 'comic', 'webtoon'] },
+          kind: { type: 'string', enum: ['radio', 'tv', 'podcast', 'comic', 'webtoon', 'adult', 'series'] },
           q: { type: 'string', maxLength: 80 }
         }
       }
@@ -66,6 +66,8 @@ export default async function sources(app) {
     const q = String(req.query.q || '').trim().toLowerCase();
     const kind = req.query.kind;
     const kinds = kind === 'podcast' ? ['podcast', 'audio'] : [kind];
+    // Section 18+ : jamais mise en cache, pour respecter la plage horaire à la minute près
+    if (kind === 'adult') return browseKind(kinds, q);
     return cached(`browse:v1:${kind}:${q}`, 300, () => browseKind(kinds, q));
   });
 
