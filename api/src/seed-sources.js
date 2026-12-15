@@ -114,7 +114,7 @@ export function buildSeedList() {
     // Musique libre (Creative Commons). Nécessite la variable JAMENDO_CLIENT_ID sur Render ; sans clé, la source reste muette.
     { name: 'Jamendo • Musique libre', type: 'jamendo', value: '', license: 'Creative Commons (Jamendo)', downloadable: false },
     // BD libres (fichiers .cbz sous licence libre, vérifiés un par un).
-    { name: 'BD libres • Internet Archive', type: 'internet_archive_comics', value: '', license: 'Licences libres (vérifiées par BD)', downloadable: false },
+    { name: 'BD libres • Internet Archive', type: 'internet_archive_comics', value: '', license: 'Licences libres (vérifiées par BD)', downloadable: true },
     ...TELEGRAM.map(([n, u]) => ({ name: n, type: 'telegram', value: u, license: 'Contenu de l’administrateur', downloadable: true })),
     ...YOUTUBE.map(([n, u]) => ({ name: n, type: 'youtube', value: u, license: '', downloadable: false }))
   ];
