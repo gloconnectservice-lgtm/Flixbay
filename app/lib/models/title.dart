@@ -174,10 +174,11 @@ class SearchHit {
     this.streamUrl,
     this.youtubeId,
     this.detailId,
+    this.externalUrl,
   });
 
   final String id, kind, title, year, note;
-  final String? type, poster, streamUrl, youtubeId, detailId;
+  final String? type, poster, streamUrl, youtubeId, detailId, externalUrl;
   final bool downloadable;
   final List<MediaFile> files;
   /// URLs des planches (BD / webtoon) fournies par le catalogue partenaire.
@@ -209,5 +210,6 @@ class SearchHit {
         streamUrl: j['streamUrl'],
         youtubeId: j['youtubeId'],
         detailId: j['detailId'],
+        externalUrl: j['externalUrl'],
       );
 }
