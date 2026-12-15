@@ -185,6 +185,15 @@ const rss = {
   }
 };
 
+// ---------- Section Feuilletons : flux RSS vidéo ou audio, affichés dans leur propre section ----------
+const seriesFeed = {
+  meta: { ...rss.meta, label: 'Feuilletons (flux RSS vidéo / audio)' },
+  validate: rss.validate,
+  async search(source, q) {
+    return (await rss.search(source, q)).map((h) => ({ ...h, kind: 'series' }));
+  }
+};
+
 // ---------- Catalogue partenaire (JSON au format Flixbay) ----------
 const partner = {
   meta: { auto: false, label: 'Catalogue partenaire (JSON)', valueLabel: 'Adresse du catalogue (https)', valueHint: 'https://partenaire.com/flixbay.json', valueRequired: true, env: [], streamOnly: false },
@@ -417,17 +426,35 @@ function parseM3u(text) {
   }
   return out;
 }
+// Qualité annoncée dans le nom : « Africa 24 (1080p) » -> 1080 (0 si absente)
+const qualityOf = (n) => Number((String(n).match(/\((\d{3,4})p\)/i) || [])[1]) || 0;
+const baseName = (n) => String(n).replace(/\s*\(\d{3,4}p\)/gi, '').replace(/\s*\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+
 async function playlistHits(source, q, kind) {
   const list = await cached(`m3u:${source.value}`, 3600, async () =>
-    parseM3u(await safeFetchText(source.value, { maxBytes: 8_000_000 })).slice(0, 2000)
+    parseM3u(await safeFetchText(source.value, { maxBytes: 8_000_000 })).slice(0, 3000)
   );
-  return list
-    .filter((c) => c.name && urlOk(source, c.url) && matches(q, c.name, c.group))
+  // 1) on écarte les chaînes bloquées géographiquement (elles ne se lisent pas hors de leur pays)
+  // 2) une même chaîne existe souvent en plusieurs qualités : on garde la meilleure jusqu'à 720p,
+  //    car les flux 1080p font planter le décodeur de nombreux téléphones (erreur MediaCodec).
+  const best = new Map();
+  for (const c of list) {
+    if (!c.name || /geo-?blocked/i.test(c.name) || !urlOk(source, c.url) || !matches(q, c.name, c.group)) continue;
+    const key = baseName(c.name).toLowerCase();
+    const cur = best.get(key);
+    const qa = qualityOf(c.name);
+    const better = !cur || (qa <= 720 ? cur.q > 720 || qa > cur.q : cur.q > 720 && qa < cur.q);
+    if (better) best.set(key, { ...c, q: qa });
+  }
+  // Les chaînes de novelas / feuilletons / séries vont dans la section Feuilletons (seulement depuis la TV)
+  const sectionOf = (c) =>
+    kind === 'tv' && (/novela|feuilleton|soap/i.test(c.name) || /series/i.test(c.group || '')) ? 'series' : kind;
+  return [...best.values()]
     .slice(0, 100)
     .map((c, n) => ({
-      ref: `${n}-${c.name.slice(0, 30)}`,
-      kind,
-      title: c.name.slice(0, 120),
+      ref: `${n}-${baseName(c.name).slice(0, 30)}`,
+      kind: sectionOf(c),
+      title: baseName(c.name).slice(0, 120),
       year: '',
       poster: c.logo && urlOk(source, c.logo) ? c.logo : null,
       note: c.group || source.license || '',
@@ -456,6 +483,23 @@ const liveStream = (label, kind, hint) => ({
 });
 const liveTv = liveStream('Chaîne de télévision (flux)', 'tv', 'https://exemple.com/live/chaine.m3u8');
 const liveRadio = liveStream('Radio (flux manuel)', 'radio', 'https://exemple.com/radio.mp3');
+
+// ---------- Section 18+ : chaînes adultes, accessibles seulement de 23 h à 8 h ----------
+// Le fuseau est celui du Bénin par défaut (variable facultative ADULT_TZ pour en changer).
+const ADULT_TZ = process.env.ADULT_TZ || 'Africa/Porto-Novo';
+export function adultWindowOpen(now = new Date()) {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: ADULT_TZ }).format(now));
+  return h >= 23 || h < 8;
+}
+const adultBase = liveStream('Chaîne adulte 18+ (flux ou playlist, 23 h–8 h)', 'adult', 'https://exemple.com/playlist.m3u');
+const adultTv = {
+  meta: adultBase.meta,
+  validate: adultBase.validate,
+  // En dehors de la plage horaire, le serveur ne renvoie rien : la restriction ne dépend pas de l'appli.
+  async search(source, q) {
+    return adultWindowOpen() ? adultBase.search(source, q) : [];
+  }
+};
 
 // ---------- API de catalogue (le site fait la recherche, l'appli affiche les résultats) ----------
 // Valeur : adresse https de l'API. Si elle contient {q}, le texte tapé par l'utilisateur y est inséré
@@ -727,6 +771,8 @@ export const CONNECTORS = {
   catalog_api: catalogApi,
   live_tv: liveTv,
   live_radio: liveRadio,
+  adult_tv: adultTv,
+  series_feed: seriesFeed,
   partner_feed: partner,
   radio,
   jamendo,

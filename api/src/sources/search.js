@@ -40,13 +40,14 @@ export function finalize(source, h) {
     streamUrl: h.streamUrl || null,
     youtubeId: h.youtubeId || null,
     detailId: h.detailId || null,
+    externalUrl: typeof h.externalUrl === 'string' && h.externalUrl.startsWith('https://') ? h.externalUrl : null,
     pop: Number(h.pop) || 0,
     pri: source.type === 'moviebox' ? 0 : 1 // priorité d'affichage (interne) : MovieBox d'abord
   };
 }
 
 const rank = (h) =>
-  h.downloadable ? 0 : h.streamUrl || h.files.length || h.pages?.length || h.youtubeId || h.detailId ? 1 : 2;
+  h.downloadable ? 0 : h.streamUrl || h.externalUrl || h.files.length || h.pages?.length || h.youtubeId || h.detailId ? 1 : 2;
 
 // Recherche unique : catalogue + toutes les sources activées, en parallèle.
 export async function searchAll(q, eco) {
@@ -54,7 +55,7 @@ export async function searchAll(q, eco) {
   const jobs = [
     withTimeout(tmdb.search(q, eco), 6000).then((l) => l.map(catalogHit)),
     withTimeout(ani.searchManga(q), 6000).then((l) => l.map(catalogHit)),
-    ...sources.map((s) => {
+    ...sources.filter((s) => s.type !== 'adult_tv').map((s) => {
       const c = CONNECTORS[s.type];
       if (!c) return Promise.resolve([]);
       return withTimeout(c.search(s, q), 7000).then((l) => l.map((h) => finalize(s, h)));

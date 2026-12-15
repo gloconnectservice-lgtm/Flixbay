@@ -30,6 +30,9 @@ const attrUrl = (u) => (u ? String(u).replace(/&amp;/g, '&') : null);
 const https = (u) => (typeof u === 'string' && u.startsWith('https://') ? u : null);
 
 // Lit la page HTML de l'aperçu et renvoie les messages (du plus récent au plus ancien).
+// - video / audio : lien direct visible dans l'aperçu (lecture + téléchargement dans l'appli)
+// - sinon, si le message contient une vidéo ou un document : on le garde quand même
+//   (external = true) : il s'ouvrira dans Telegram, où le téléchargement fonctionne.
 export function parseChannelHtml(html) {
   const parts = String(html).split('tgme_widget_message_wrap').slice(1);
   const out = [];
@@ -38,11 +41,13 @@ export function parseChannelHtml(html) {
     if (!post) continue;
     const video = https(attrUrl((part.match(/<video[^>]*\ssrc="([^"]+)"/) || [])[1]));
     const audio = https(attrUrl((part.match(/<audio[^>]*\ssrc="([^"]+)"/) || [])[1]));
-    const thumb = https(attrUrl((part.match(/tgme_widget_message_video_thumb[^>]*background-image:url\('([^']+)'\)/) || [])[1]));
+    const thumb = https(attrUrl((part.match(/tgme_widget_message_(?:video_thumb|roundvideo_thumb)[^>]*background-image:url\('([^']+)'\)/) || [])[1]));
     const text = decode((part.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/) || [])[1]);
+    const docTitle = decode((part.match(/tgme_widget_message_document_title[^>]*>([\s\S]*?)<\/div>/) || [])[1]);
     const date = (part.match(/<time[^>]*datetime="([^"]+)"/) || [])[1] || '';
-    if (!video && !audio) continue;
-    out.push({ post, video, audio, thumb, text, date });
+    const hasMedia = /tgme_widget_message_(?:video_player|roundvideo_player|document_wrap|video_wrap|audio_player)/.test(part);
+    if (!video && !audio && !hasMedia) continue;
+    out.push({ post, video, audio, thumb, text, docTitle, date, external: !video && !audio });
   }
   return out.reverse();
 }
@@ -72,24 +77,31 @@ export const telegram = {
       throw httpError(400, 'Aperçu web indisponible : Telegram ne l’offre que pour les CANAUX publics (pas les groupes).');
     }
     if (!query && !playable.length) {
-      throw httpError(400, `${total} message(s) trouvé(s) mais aucune vidéo lisible : fichiers trop gros pour l’aperçu Telegram.`);
+      throw httpError(400, `${total} message(s) trouvé(s) mais aucune vidéo ni aucun document.`);
     }
     return playable
       .slice(0, 20)
       .map((m) => {
         const file = m.video || m.audio;
         const num = m.post.split('/').pop();
-        return {
+        const base = {
           ref: m.post,
-          kind: m.video ? 'video' : 'audio',
-          title: (m.text || `Vidéo ${num}`).slice(0, 120),
+          kind: m.audio ? 'audio' : 'video',
+          title: (m.text || m.docTitle || `Vidéo ${num}`).slice(0, 120),
           year: m.date ? String(new Date(m.date).getFullYear()) : '',
           poster: m.thumb,
+          pop: 0
+        };
+        if (m.external) {
+          // Pas de lien direct dans l'aperçu : le film s'affiche et s'ouvre dans Telegram.
+          return { ...base, note: 'Ouvrir dans Telegram pour lire ou télécharger', downloadable: false, externalUrl: `https://t.me/${m.post}` };
+        }
+        return {
+          ...base,
           note: source.license || 'Contenu de l’administrateur',
           downloadable: true,
           files: [{ name: `${name}_${num}.${m.video ? 'mp4' : 'mp3'}`, size: 0, url: file }],
-          streamUrl: file,
-          pop: 0
+          streamUrl: file
         };
       });
   }
