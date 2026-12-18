@@ -28,6 +28,15 @@ const decode = (s) =>
     .replace(/\s+/g, ' ').trim();
 const attrUrl = (u) => (u ? String(u).replace(/&amp;/g, '&') : null);
 const https = (u) => (typeof u === 'string' && u.startsWith('https://') ? u : null);
+// t.me/s/NOM ignore tout paramètre ?q= : il faut filtrer nous-mêmes les résultats par mot-clé,
+// comme le font déjà les autres connecteurs (voir matches() dans connectors.js).
+const normLoose = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const matchesQuery = (q, ...fields) => {
+  const words = normLoose(q).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = normLoose(fields.join(' '));
+  return words.every((w) => hay.includes(w));
+};
 
 // Lit la page HTML de l'aperçu et renvoie les messages (du plus récent au plus ancien).
 // - video / audio : lien direct visible dans l'aperçu (lecture + téléchargement dans l'appli)
@@ -80,6 +89,7 @@ export const telegram = {
       throw httpError(400, `${total} message(s) trouvé(s) mais aucune vidéo ni aucun document.`);
     }
     return playable
+      .filter((m) => matchesQuery(query, m.text, m.docTitle))
       .slice(0, 20)
       .map((m) => {
         const file = m.video || m.audio;

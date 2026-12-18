@@ -4,6 +4,7 @@ import { cached } from '../db.js';
 import { assertPublicHttps, assertAllowedUrl, allowedSchemes, safeFetchText, httpError } from './safe.js';
 import { moviebox } from './moviebox.js';
 import { telegram } from './telegram.js';
+import { youtubeScraper } from './youtube_scraper.js';
 
 // Chaque connecteur a la même forme :
 //   meta     : description pour le formulaire d'administration
@@ -778,7 +779,8 @@ export const CONNECTORS = {
   jamendo,
   youtube,
   moviebox,
-  telegram
+  telegram,
+  youtube_scraper: youtubeScraper
 };
 
 // Liste des types pour le formulaire d'administration
