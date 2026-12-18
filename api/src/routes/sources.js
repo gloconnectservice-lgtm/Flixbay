@@ -100,7 +100,7 @@ export default async function sources(app) {
     const raw = String(b.value || '').trim().slice(0, 500);
     if (connector.meta.valueRequired && !raw) throw httpError(400, `${connector.meta.valueLabel} : champ obligatoire`);
     const value = await connector.validate(raw, flags);
-    if ((await getSources().countDocuments()) >= 50) throw httpError(400, 'Limite de 50 sources atteinte');
+    if ((await getSources().countDocuments()) >= 300) throw httpError(400, 'Limite de 300 sources atteinte');
     const doc = { name, type, value, license, proofUrl, downloadable, ...flags, allowedExtensions, enabled: true, createdAt: new Date() };
     const r = await getSources().insertOne(doc);
     return { source: view({ ...doc, _id: r.insertedId }) };
