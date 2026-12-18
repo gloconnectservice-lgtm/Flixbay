@@ -61,6 +61,46 @@ export function parseChannelHtml(html) {
   return out.reverse();
 }
 
+
+// Recherche sur TOUT l'historique du canal : on suit la pagination de l'aperçu public
+// (?before=<id du plus ancien message vu>), page après page, jusqu'à avoir 20 résultats,
+// atteindre le début du canal, MAX_PAGES pages ou BUDGET_MS millisecondes
+// (le serveur coupe un connecteur à 7 s : mieux vaut rendre un résultat partiel que rien).
+// On envoie aussi ?q= : si Telegram le prend en compte, la recherche se fait sur tout le canal
+// côté Telegram ; sinon, nos filtres par mot-clé s'appliquent aux pages parcourues.
+const MAX_PAGES = 15;
+const BUDGET_MS = 5500;
+const postNums = (html) => [...String(html).matchAll(/data-post="[^"/]+\/(\d+)"/g)].map((m) => Number(m[1]));
+
+async function searchWholeChannel(name, query) {
+  const found = [];
+  const seen = new Set();
+  const t0 = Date.now();
+  let before = null;
+  for (let page = 0; page < MAX_PAGES && Date.now() - t0 < BUDGET_MS; page++) {
+    const url = `https://t.me/s/${name}?q=${encodeURIComponent(query)}${before ? `&before=${before}` : ''}`;
+    let html;
+    try {
+      html = await safeFetchText(url, { maxBytes: 3_000_000 });
+    } catch (e) {
+      if (page === 0) throw e; // la première page doit répondre, les suivantes sont un bonus
+      break;
+    }
+    const nums = postNums(html);
+    if (!nums.length) break;
+    for (const m of parseChannelHtml(html)) {
+      if (!seen.has(m.post) && matchesQuery(query, m.text, m.docTitle)) {
+        seen.add(m.post);
+        found.push(m);
+      }
+    }
+    const oldest = Math.min(...nums);
+    if (found.length >= 20 || oldest <= 1 || oldest === before) break;
+    before = oldest;
+  }
+  return found;
+}
+
 export const telegram = {
   meta: {
     auto: false,
@@ -77,16 +117,22 @@ export const telegram = {
   async search(source, q) {
     const name = channelName(source.value);
     const query = String(q || '').trim().slice(0, 100);
-    const url = `https://t.me/s/${name}${query ? `?q=${encodeURIComponent(query)}` : ''}`;
-    const html = await cached(`tgs:${name}:${query.toLowerCase()}`, 300, () => safeFetchText(url, { maxBytes: 3_000_000 }));
-    const total = String(html).split('tgme_widget_message_wrap').length - 1;
-    const playable = parseChannelHtml(html);
-    // Diagnostic (visible dans Admin → Sources → Tester) : sans mot-clé, une page vide a toujours une cause.
-    if (!query && !total) {
-      throw httpError(400, 'Aperçu web indisponible : Telegram ne l’offre que pour les CANAUX publics (pas les groupes).');
-    }
-    if (!query && !playable.length) {
-      throw httpError(400, `${total} message(s) trouvé(s) mais aucune vidéo ni aucun document.`);
+    let playable;
+    if (query) {
+      // Mot-clé : on fouille tout le canal (voir searchWholeChannel)
+      playable = await cached(`tgs2:${name}:${query.toLowerCase()}`, 300, () => searchWholeChannel(name, query));
+    } else {
+      // Sans mot-clé (bouton « Tester » de l'admin) : dernière page + diagnostic
+      const url = `https://t.me/s/${name}`;
+      const html = await cached(`tgs:${name}:`, 300, () => safeFetchText(url, { maxBytes: 3_000_000 }));
+      const total = String(html).split('tgme_widget_message_wrap').length - 1;
+      playable = parseChannelHtml(html);
+      if (!total) {
+        throw httpError(400, 'Aperçu web indisponible : Telegram ne l’offre que pour les CANAUX publics (pas les groupes).');
+      }
+      if (!playable.length) {
+        throw httpError(400, `${total} message(s) trouvé(s) mais aucune vidéo ni aucun document.`);
+      }
     }
     return playable
       .filter((m) => matchesQuery(query, m.text, m.docTitle))
