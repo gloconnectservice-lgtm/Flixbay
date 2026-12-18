@@ -11,6 +11,7 @@ import feed from './routes/feed.js';
 import sources from './routes/sources.js';
 import { seedSources } from './seed.js';
 import engine from './routes/engine.js';
+import streams from './routes/streams.js';
 
 const app = Fastify({ logger: true });
 
@@ -42,4 +43,5 @@ await app.register(legal);
 await app.register(feed);
 await app.register(sources);
 await app.register(engine);
+await app.register(streams);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
