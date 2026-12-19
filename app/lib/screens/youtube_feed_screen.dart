@@ -21,8 +21,8 @@ class YoutubeFeedScreen extends StatefulWidget {
 class _YoutubeFeedScreenState extends State<YoutubeFeedScreen> {
   final _dio = Dio(BaseOptions(
     baseUrl: apiBaseUrl,
-    connectTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 45),
+    connectTimeout: const Duration(seconds: 60),
+    receiveTimeout: const Duration(seconds: 60),
   ));
   final _scroll = ScrollController();
   final List<_Video> _items = [];
@@ -32,6 +32,7 @@ class _YoutubeFeedScreenState extends State<YoutubeFeedScreen> {
   bool _loading = false;
   bool _more = true;
   String? _error;
+  int _gen = 0; // identifie la série de chargements en cours
 
   @override
   void initState() {
@@ -49,15 +50,18 @@ class _YoutubeFeedScreenState extends State<YoutubeFeedScreen> {
   }
 
   Future<void> _reset() async {
+    _gen++; // annule les réponses d'un chargement précédent
     _items.clear();
     _page = 0;
     _more = true;
     _error = null;
+    _loading = false;
     await _load(refresh: true);
   }
 
   Future<void> _load({bool refresh = false}) async {
     if (_loading || !_more) return;
+    final gen = _gen;
     setState(() {
       _loading = true;
       _error = null;
@@ -78,7 +82,7 @@ class _YoutubeFeedScreenState extends State<YoutubeFeedScreen> {
                 e['poster'] as String?,
               ))
           .toList();
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
       setState(() {
         _items.addAll(list);
         _cats = (j['cats'] as List).map((e) => e.toString()).toList();
@@ -86,9 +90,9 @@ class _YoutubeFeedScreenState extends State<YoutubeFeedScreen> {
         _more = j['hasMore'] == true;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'Connexion indisponible. Touchez pour réessayer.');
+      if (mounted && gen == _gen) setState(() => _error = 'Le serveur met du temps à répondre. Touchez pour réessayer.');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && gen == _gen) setState(() => _loading = false);
     }
   }
 
