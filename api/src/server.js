@@ -45,5 +45,6 @@ await app.register(feed);
 await app.register(sources);
 await app.register(engine);
 await app.register(streams);
-await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
 await app.register(youtubeFeed);
+await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
+
