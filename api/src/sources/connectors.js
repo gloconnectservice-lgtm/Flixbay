@@ -306,24 +306,50 @@ const jamendo = {
 // Accepte le lien de la chaîne (youtube.com/@nom ou /channel/UC…) ou l'identifiant UC….
 // Sans clé : lit le flux public de la chaîne (15 dernières vidéos). Avec YOUTUBE_API_KEY : 50 dernières.
 const YT_ID = /^UC[A-Za-z0-9_-]{22}$/;
-async function resolveYoutubeHandle(handle) {
+const YT_RESERVED = /^(watch|playlist|results|feed|shorts|embed|channel|live|hashtag)$/i;
+const safeDecode = (t) => {
+  try {
+    return decodeURIComponent(t);
+  } catch {
+    return t;
+  }
+};
+// Interroge l'API officielle (1 point de quota). Renvoie l'identifiant UC… ou null.
+async function ytLookup(param, value) {
   const key = process.env.YOUTUBE_API_KEY;
-  if (key) {
+  if (!key) return null;
+  try {
     const u = new URL('https://www.googleapis.com/youtube/v3/channels');
     u.searchParams.set('part', 'id');
-    u.searchParams.set('forHandle', handle);
+    u.searchParams.set(param, value);
     u.searchParams.set('key', key);
     const id = (await getJson(u)).items?.[0]?.id;
-    if (id && YT_ID.test(id)) return id;
+    return id && YT_ID.test(id) ? id : null;
+  } catch {
+    return null;
   }
+}
+// Dernier recours : lire la page publique de la chaîne.
+async function ytFromPage(path) {
   try {
-    const html = await safeFetchText(`https://www.youtube.com/${handle}`, { maxBytes: 3_000_000 });
+    const html = await safeFetchText(`https://www.youtube.com/${encodeURI(path)}`, { maxBytes: 3_000_000 });
     const m = html.match(/"(?:channelId|externalId)":"(UC[A-Za-z0-9_-]{22})"/) || html.match(/channel_id=(UC[A-Za-z0-9_-]{22})/);
     if (m) return m[1];
   } catch {
     /* on retombe sur le message ci-dessous */
   }
   throw httpError(400, 'Chaîne introuvable. Collez plutôt le lien de la forme youtube.com/channel/UC… (menu de la chaîne → Partager).');
+}
+async function resolveYoutubeHandle(handle) {
+  return (await ytLookup('forHandle', handle)) || ytFromPage(handle);
+}
+// Anciens liens : youtube.com/user/NOM, youtube.com/c/NOM ou youtube.com/NOM
+async function resolveYoutubeLegacy(kind, name) {
+  if (kind === 'user') {
+    const byUser = await ytLookup('forUsername', name);
+    if (byUser) return byUser;
+  }
+  return (await ytLookup('forHandle', `@${name}`)) || ytFromPage(kind ? `${kind}/${name}` : name);
 }
 export function parseYoutubeFeed(xml) {
   const dec = (t) => String(t || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
@@ -338,39 +364,46 @@ export function parseYoutubeFeed(xml) {
     }))
     .filter((i) => i.id && i.title);
 }
+// Dernières vidéos d'une chaîne (flux public sans clé, ou API officielle avec YOUTUBE_API_KEY). Mémorisées 30 minutes.
+export async function ytLatest(channelId) {
+  const key = process.env.YOUTUBE_API_KEY;
+  return cached(`yt:${channelId}`, 1800, async () => {
+
+    if (!key) {
+      const xml = await safeFetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { maxBytes: 2_000_000 });
+      return parseYoutubeFeed(xml);
+    }
+    const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+    u.searchParams.set('part', 'snippet');
+    u.searchParams.set('playlistId', `UU${channelId.slice(2)}`);
+    u.searchParams.set('maxResults', '50');
+    u.searchParams.set('key', key);
+    const j = await getJson(u);
+    return arr(j.items)
+      .map((i) => ({
+        id: i.snippet?.resourceId?.videoId,
+        title: String(i.snippet?.title || '').slice(0, 200),
+        date: i.snippet?.publishedAt || '',
+        poster: i.snippet?.thumbnails?.medium?.url || null
+      }))
+      .filter((i) => i.id);
+  });
+}
 const youtube = {
   meta: { auto: true, label: 'Chaîne YouTube (lecture seule)', valueLabel: 'Lien de la chaîne', valueHint: 'https://www.youtube.com/@machaine', valueRequired: true, env: [], streamOnly: true },
   async validate(v) {
-    const s = String(v || '').trim();
+    const s = safeDecode(String(v || '').trim());
     if (YT_ID.test(s)) return s;
     const ch = s.match(/youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})/);
     if (ch) return ch[1];
-    const h = s.match(/(?:youtube\.com\/)?(@[A-Za-z0-9._-]{3,60})/);
+    const h = s.match(/(?:youtube\.com\/)?(@[^\s/?#]{2,60})/);
     if (h) return resolveYoutubeHandle(h[1]);
+    const l = s.match(/youtube\.com\/(?:(user|c)\/)?([^\s/?#@][^\s/?#]{1,60})/);
+    if (l && !YT_RESERVED.test(l[2])) return resolveYoutubeLegacy(l[1] || '', l[2]);
     throw httpError(400, 'Lien invalide : collez le lien de votre chaîne (youtube.com/@nom ou youtube.com/channel/UC…).');
   },
   async search(source, q) {
-    const key = process.env.YOUTUBE_API_KEY;
-    const items = await cached(`yt:${source.value}`, 1800, async () => {
-      if (!key) {
-        const xml = await safeFetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${source.value}`, { maxBytes: 2_000_000 });
-        return parseYoutubeFeed(xml);
-      }
-      const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
-      u.searchParams.set('part', 'snippet');
-      u.searchParams.set('playlistId', `UU${source.value.slice(2)}`);
-      u.searchParams.set('maxResults', '50');
-      u.searchParams.set('key', key);
-      const j = await getJson(u);
-      return arr(j.items)
-        .map((i) => ({
-          id: i.snippet?.resourceId?.videoId,
-          title: String(i.snippet?.title || '').slice(0, 200),
-          date: i.snippet?.publishedAt || '',
-          poster: i.snippet?.thumbnails?.medium?.url || null
-        }))
-        .filter((i) => i.id);
-    });
+    const items = await ytLatest(source.value);
     return items
       .filter((i) => matches(q, i.title))
       .slice(0, 15)
@@ -378,6 +411,58 @@ const youtube = {
         ref: i.id, kind: 'youtube', title: i.title, year: yearOf(i.date),
         poster: i.poster, note: '', downloadable: false, youtubeId: i.id
       }));
+  }
+};
+
+// ---------- Recherche YouTube officielle (lecture seule) ----------
+// Cherche un film ou une vidéo longue par son titre avec l'API officielle de YouTube.
+// Quota gratuit par défaut : environ 100 recherches par jour (à vérifier dans la console Google).
+// On garde donc une marge (80 par jour), et chaque recherche est mémorisée 24 h.
+const YT_MAX_SEARCHES_PER_DAY = 80;
+let ytBudget = { day: '', used: 0 };
+const ytDecode = (t) =>
+  String(t || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
+const youtubeSearch = {
+  meta: { auto: true, label: 'Recherche YouTube (officielle)', valueLabel: '', valueHint: '', valueRequired: false, env: ['YOUTUBE_API_KEY'], streamOnly: true },
+  async validate() {
+    return '';
+  },
+  async search(source, q) {
+    const key = process.env.YOUTUBE_API_KEY;
+    if (!key) throw httpError(400, 'Clé manquante : ajoutez YOUTUBE_API_KEY dans Render');
+    const term = String(q || '').trim();
+    if (term.length < 3) return [];
+    const items = await cached(`ytsearch:${term.toLowerCase()}`, 86400, async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      if (ytBudget.day !== day) ytBudget = { day, used: 0 };
+      if (ytBudget.used >= YT_MAX_SEARCHES_PER_DAY) throw httpError(429, 'Limite de recherches YouTube atteinte pour aujourd’hui');
+      ytBudget.used++;
+      const u = new URL('https://www.googleapis.com/youtube/v3/search');
+      u.searchParams.set('part', 'snippet');
+      u.searchParams.set('type', 'video');
+      u.searchParams.set('q', term);
+      u.searchParams.set('maxResults', '12');
+      u.searchParams.set('videoEmbeddable', 'true'); // seulement les vidéos lisibles dans une autre appli
+      u.searchParams.set('videoDuration', 'long'); // plus de 20 minutes : films, épisodes, documentaires
+      u.searchParams.set('safeSearch', 'moderate');
+      u.searchParams.set('regionCode', 'FR');
+      u.searchParams.set('relevanceLanguage', 'fr');
+      u.searchParams.set('key', key);
+      const j = await getJson(u);
+      return arr(j.items)
+        .map((i) => ({
+          id: i.id?.videoId,
+          title: ytDecode(i.snippet?.title).slice(0, 200),
+          channel: ytDecode(i.snippet?.channelTitle).slice(0, 80),
+          date: i.snippet?.publishedAt || '',
+          poster: i.snippet?.thumbnails?.medium?.url || null
+        }))
+        .filter((i) => i.id && i.title);
+    });
+    return items.slice(0, 10).map((i) => ({
+      ref: i.id, kind: 'youtube', title: i.title, year: yearOf(i.date),
+      poster: i.poster, note: i.channel, downloadable: false, youtubeId: i.id
+    }));
   }
 };
 
@@ -778,6 +863,7 @@ export const CONNECTORS = {
   radio,
   jamendo,
   youtube,
+  youtube_search: youtubeSearch,
   moviebox,
   telegram,
   youtube_scraper: youtubeScraper
