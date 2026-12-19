@@ -12,6 +12,7 @@ import sources from './routes/sources.js';
 import { seedSources } from './seed.js';
 import engine from './routes/engine.js';
 import streams from './routes/streams.js';
+import youtubeFeed from './routes/
 
 const app = Fastify({ logger: true });
 
@@ -45,3 +46,4 @@ await app.register(sources);
 await app.register(engine);
 await app.register(streams);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
+await app.register(youtubeFeed);
