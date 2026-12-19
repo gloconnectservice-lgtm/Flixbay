@@ -325,18 +325,31 @@ async function ytLookup(param, value) {
     u.searchParams.set('key', key);
     const id = (await getJson(u)).items?.[0]?.id;
     return id && YT_ID.test(id) ? id : null;
-  } catch {
+  } catch (e) {
+    // 400 = clé invalide ; 403 = API non activée / clé restreinte / quota dépassé
+    console.warn(`[youtube] API ${param}=${value} : ${e.message}`);
     return null;
   }
 }
 // Dernier recours : lire la page publique de la chaîne.
 async function ytFromPage(path) {
   try {
-    const html = await safeFetchText(`https://www.youtube.com/${encodeURI(path)}`, { maxBytes: 3_000_000 });
+    // Depuis un serveur européen, YouTube renvoie une page de consentement sans identifiant de chaîne :
+    // on envoie les cookies de consentement pour obtenir la vraie page.
+    const res = await fetch(`https://www.youtube.com/${encodeURI(path)}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+        'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+        Cookie: 'CONSENT=YES+1; SOCS=CAI'
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000)
+    });
+    const html = (await res.text()).slice(0, 3_000_000);
     const m = html.match(/"(?:channelId|externalId)":"(UC[A-Za-z0-9_-]{22})"/) || html.match(/channel_id=(UC[A-Za-z0-9_-]{22})/);
     if (m) return m[1];
-  } catch {
-    /* on retombe sur le message ci-dessous */
+  } catch (e) {
+    console.warn(`[youtube] page ${path} : ${e.message}`);
   }
   throw httpError(400, 'Chaîne introuvable. Collez plutôt le lien de la forme youtube.com/channel/UC… (menu de la chaîne → Partager).');
 }
@@ -364,29 +377,34 @@ export function parseYoutubeFeed(xml) {
     }))
     .filter((i) => i.id && i.title);
 }
-// Dernières vidéos d'une chaîne (flux public sans clé, ou API officielle avec YOUTUBE_API_KEY). Mémorisées 30 minutes.
+// Dernières vidéos d'une chaîne (API officielle si YOUTUBE_API_KEY, sinon flux public).
+// Si l'API échoue (clé invalide, quota, 403), on retombe sur le flux public. Mémorisées 30 minutes.
 export async function ytLatest(channelId) {
   const key = process.env.YOUTUBE_API_KEY;
   return cached(`yt:${channelId}`, 1800, async () => {
-
-    if (!key) {
-      const xml = await safeFetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { maxBytes: 2_000_000 });
-      return parseYoutubeFeed(xml);
+    if (key) {
+      try {
+        const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+        u.searchParams.set('part', 'snippet');
+        u.searchParams.set('playlistId', `UU${channelId.slice(2)}`);
+        u.searchParams.set('maxResults', '50');
+        u.searchParams.set('key', key);
+        const j = await getJson(u);
+        const items = arr(j.items)
+          .map((i) => ({
+            id: i.snippet?.resourceId?.videoId,
+            title: String(i.snippet?.title || '').slice(0, 200),
+            date: i.snippet?.publishedAt || '',
+            poster: i.snippet?.thumbnails?.medium?.url || null
+          }))
+          .filter((i) => i.id);
+        if (items.length) return items;
+      } catch (e) {
+        console.warn(`[youtube] API playlistItems ${channelId} : ${e.message} -> flux public`);
+      }
     }
-    const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
-    u.searchParams.set('part', 'snippet');
-    u.searchParams.set('playlistId', `UU${channelId.slice(2)}`);
-    u.searchParams.set('maxResults', '50');
-    u.searchParams.set('key', key);
-    const j = await getJson(u);
-    return arr(j.items)
-      .map((i) => ({
-        id: i.snippet?.resourceId?.videoId,
-        title: String(i.snippet?.title || '').slice(0, 200),
-        date: i.snippet?.publishedAt || '',
-        poster: i.snippet?.thumbnails?.medium?.url || null
-      }))
-      .filter((i) => i.id);
+    const xml = await safeFetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { maxBytes: 2_000_000 });
+    return parseYoutubeFeed(xml);
   });
 }
 const youtube = {
