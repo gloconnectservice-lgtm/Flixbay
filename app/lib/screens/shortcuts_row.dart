@@ -9,6 +9,7 @@ class ShortcutsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = [
+      (Icons.smart_display, 'YouTube', '/youtube'),
       (Icons.radio, 'Radio', '/radio'),
       (Icons.live_tv, 'TV', '/tv'),
       (Icons.podcasts, 'Podcasts', '/podcasts'),
