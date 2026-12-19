@@ -97,7 +97,7 @@ const TELEGRAM = [
 
 // Chaînes YouTube à vous : ['Nom affiché', 'https://www.youtube.com/@machaine']
 const YOUTUBE = [
-  ['YouTube • Cinéma • Le Fossoyeur de Films', 'https://www.youtube.com/@deadwattsofficial'],
+  ['YouTube • Cinéma • Le Fossoyeur de Films', 'https://www.youtube.com/@deadwattsofficiel'],
   ['YouTube • Cinéma • Sofyan', 'https://www.youtube.com/@sofyan'],
   ['YouTube • Cinéma • Math Se Fait Des Films', 'https://www.youtube.com/@mathsefaitdesfilms'],
   ['YouTube • Cinéma • Le Ciné-club de M. Bobine', 'https://www.youtube.com/@MonsieurBobine'],
@@ -152,7 +152,7 @@ const YOUTUBE = [
   ['YouTube • Documentaires • BRUT', 'https://www.youtube.com/@brutfr'],
   ['YouTube • Documentaires • Documentaire Société', 'https://www.youtube.com/@documentairesociete'],
   ['YouTube • Info • franceinfo', 'https://www.youtube.com/franceinfo'],
-  ['YouTube • Info • HugoDécrypte', 'https://www.youtube.com/@hugodecrypte'],
+  ['YouTube • Info • HugoDécrypte (Actus du jour)', 'https://www.youtube.com/channel/UCAcAnMF0OrCtUep3Y4M-ZPw'],
   ['YouTube • Info • Gaspard G', 'https://www.youtube.com/@gaspardg'],
   ['YouTube • Culture • ElooBooks', 'https://www.youtube.com/user/ElooBooks'],
   ['YouTube • Culture • Eric Dubois', 'https://www.youtube.com/channel/UCLzKuOTKbA729jpSO-2hzSA'],
