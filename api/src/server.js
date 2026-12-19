@@ -12,7 +12,7 @@ import sources from './routes/sources.js';
 import { seedSources } from './seed.js';
 import engine from './routes/engine.js';
 import streams from './routes/streams.js';
-import youtubeFeed from './routes/
+import youtubeFeed from './routes/youtube_feed.js';
 
 const app = Fastify({ logger: true });
 
