@@ -48,6 +48,7 @@ class DetailScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (d.files.isEmpty && d.item.id.startsWith('tmdb:')) const _InfoNotice(),
                 Text(d.item.title, style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 6),
                 Text(meta),
@@ -240,4 +241,33 @@ class _FileRow extends ConsumerWidget {
       ]),
     );
   }
+}
+
+
+/// Mention affichée sur les fiches TMDB : le contenu lui-même n'est pas dans l'application.
+class _InfoNotice extends StatelessWidget {
+  const _InfoNotice();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0x597A0C16),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0x80D1202F)),
+        ),
+        child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.info_outline, size: 20, color: kRed),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Fiche d’information : ce film ou cette série n’est pas disponible dans l’application. '
+              'Vous voyez ici les informations liées à ce contenu (synopsis, note, bande-annonce).',
+              style: TextStyle(fontSize: 13),
+            ),
+          ),
+        ]),
+      );
 }
