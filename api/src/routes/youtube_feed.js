@@ -14,8 +14,8 @@ const time = (d) => Date.parse(d) || 0;
 export async function loadAll() {
   const sources = await getSources().find({ enabled: true, type: 'youtube' }).toArray();
   const lists = [];
-  for (let i = 0; i < sources.length; i += 10) {
-    const batch = sources.slice(i, i + 10);
+  for (let i = 0; i < sources.length; i += 20) {
+    const batch = sources.slice(i, i + 20);
     const res = await Promise.allSettled(batch.map(async (s) => ({ s, items: await withTimeout(ytLatest(s.value), 7000) })));
     for (const r of res) {
       if (r.status !== 'fulfilled' || !r.value.items.length) continue;
