@@ -62,6 +62,20 @@ class Poster extends StatelessWidget {
               ),
               if (item.isNew)
                 const Positioned(left: 6, top: 6, child: NewBadge()),
+              if (item.id.startsWith('tmdb:'))
+                Positioned(
+                  left: 6,
+                  bottom: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text('FICHE',
+                        style: TextStyle(fontSize: 8, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                  ),
+                ),
             ]),
           ),
           const SizedBox(height: 4),
