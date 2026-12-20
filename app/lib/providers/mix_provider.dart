@@ -21,6 +21,8 @@ class MixNotifier extends StateNotifier<AsyncValue<MixData>> {
 
   final Ref _ref;
   Timer? _timer;
+  Timer? _retry;
+  int _tries = 0;
 
   Future<void> load({bool force = false}) async {
     try {
@@ -28,6 +30,13 @@ class MixNotifier extends StateNotifier<AsyncValue<MixData>> {
       if (!mounted) return;
       Hive.box('app').put('cache_mix', jsonEncode(data.toJson()));
       state = AsyncValue.data(data);
+      // Le fil YouTube se prépare en arrière-plan côté serveur : si la rangée est encore vide,
+      // on redemande dans 40 secondes (4 essais au plus).
+      if (data.youtube.isEmpty && _tries < 4) {
+        _tries++;
+        _retry?.cancel();
+        _retry = Timer(const Duration(seconds: 40), () => load());
+      }
     } catch (e, st) {
       if (mounted && !state.hasValue) state = AsyncValue.error(e, st);
     }
@@ -36,6 +45,7 @@ class MixNotifier extends StateNotifier<AsyncValue<MixData>> {
   @override
   void dispose() {
     _timer?.cancel();
+    _retry?.cancel();
     super.dispose();
   }
 }
