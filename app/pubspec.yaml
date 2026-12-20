@@ -34,6 +34,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.svg
+    - assets/logos/
 
 flutter_launcher_icons:
   android: true
