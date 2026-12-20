@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import '../models/mix.dart';
 import '../models/title.dart';
 import 'config.dart';
 
@@ -44,6 +45,10 @@ class ApiClient {
   /// Fil d'accueil. force = true : le serveur recharge ses données (tirer pour actualiser).
   Future<FeedData> feed({bool force = false}) async =>
       FeedData.fromJson(await _get('/api/feed', {if (force) 'refresh': '1'}));
+
+  /// Accueil « mélange » : bandeau, YouTube, musique, radios, TV.
+  Future<MixData> homeMix({bool force = false}) async =>
+      MixData.fromJson(await _get('/api/home/mix', {if (force) 'refresh': '1'}));
 
   /// Sélections de l'onglet « Gratuits » (films libres de droits).
   Future<List<FeedSection>> freeHome() async {
