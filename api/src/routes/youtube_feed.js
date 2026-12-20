@@ -11,7 +11,7 @@ const PAGE = 20;
 const PER_CHANNEL = 8;
 const time = (d) => Date.parse(d) || 0;
 
-async function loadAll() {
+export async function loadAll() {
   const sources = await getSources().find({ enabled: true, type: 'youtube' }).toArray();
   const lists = [];
   for (let i = 0; i < sources.length; i += 10) {
