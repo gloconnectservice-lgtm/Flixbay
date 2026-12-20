@@ -10,6 +10,7 @@ import 'screens/admin_screen.dart';
 import 'screens/admin_engine_screen.dart';
 import 'screens/admin_sources_screen.dart';
 import 'screens/detail_screen.dart';
+import 'screens/explore_screen.dart';
 import 'screens/free_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
@@ -40,6 +41,7 @@ final _router = GoRouter(routes: [
   GoRoute(
       path: '/title/:id',
       builder: (_, state) => DetailScreen(state.pathParameters['id']!)),
+  GoRoute(path: '/search', builder: (_, __) => const SearchScreen()),
   GoRoute(path: '/account', builder: (_, __) => const AccountScreen()),
   GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
   GoRoute(path: '/admin/sources', builder: (_, __) => const AdminSourcesScreen()),
@@ -125,7 +127,7 @@ class _ShellState extends State<Shell> {
   int _i = 0;
   static const _pages = [
     HomeScreen(),
-    SearchScreen(),
+    ExploreScreen(),
     FreeScreen(),
     LibraryScreen(),
     SettingsScreen(),
@@ -139,10 +141,10 @@ class _ShellState extends State<Shell> {
           onDestinationSelected: (v) => setState(() => _i = v),
           destinations: const [
             NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Accueil'),
-            NavigationDestination(icon: Icon(Icons.search), label: 'Recherche'),
+            NavigationDestination(icon: Icon(Icons.explore_outlined), label: 'Explorer'),
             NavigationDestination(icon: Icon(Icons.cloud_download_outlined), label: 'Gratuits'),
             NavigationDestination(icon: Icon(Icons.video_library_outlined), label: 'Ma liste'),
-            NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Réglages'),
+            NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'),
           ],
         ),
       );
