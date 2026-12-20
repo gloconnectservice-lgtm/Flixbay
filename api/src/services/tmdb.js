@@ -88,3 +88,18 @@ export async function listOf(path, type, eco, page = 1, extra = {}) {
     .slice(0, 20)
     .map((r) => slim(type || r.media_type, eco)(r));
 }
+
+// Visuels larges (paysage) pour le bandeau défilant de l'accueil
+export async function bannerOf(path, eco, page = 1) {
+  const d = await tmdb(path, { page: String(page) });
+  return d.results
+    .filter((r) => (r.media_type === 'movie' || r.media_type === 'tv') && r.backdrop_path)
+    .slice(0, 12)
+    .map((r) => ({
+      id: `tmdb:${r.media_type}:${r.id}`,
+      type: r.media_type,
+      title: r.title || r.name,
+      year: (r.release_date || r.first_air_date || '').slice(0, 4),
+      image: backdrop(r.backdrop_path, eco)
+    }));
+}
