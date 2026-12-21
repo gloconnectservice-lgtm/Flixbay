@@ -28,6 +28,8 @@ import 'screens/comics_hub_screen.dart';
 import 'screens/comic_reader_screen.dart';
 import 'screens/reader_screen.dart';
 import 'screens/youtube_feed_screen.dart';
+import 'screens/social_web_screen.dart';
+import 'screens/dailymotion_feed_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,6 +53,12 @@ final _router = GoRouter(routes: [
       builder: (_, state) => YoutubeScreen(state.pathParameters['id']!)),
   GoRoute(path: '/radio', builder: (_, __) => const RadioScreen()),
   GoRoute(path: '/youtube', builder: (_, __) => const YoutubeFeedScreen()),
+  GoRoute(path: '/dm', builder: (_, __) => const DailymotionFeedScreen()),
+  GoRoute(
+      path: '/social',
+      builder: (_, state) => SocialWebScreen(
+          name: state.uri.queryParameters['n'] ?? '',
+          url: state.uri.queryParameters['u'] ?? '')),
   GoRoute(path: '/tv', builder: (_, __) => const TvScreen()),
   GoRoute(path: '/series', builder: (_, __) => const SeriesScreen()),
   GoRoute(path: '/adult', builder: (_, __) => const AdultScreen()),
