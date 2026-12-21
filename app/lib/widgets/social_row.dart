@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class _Net {
   const _Net(this.label, this.logo, {this.route, this.url});
@@ -15,29 +14,22 @@ const _networks = <_Net>[
   _Net('Facebook', 'assets/logos/facebook.png', url: 'https://m.facebook.com'),
   _Net('Instagram', 'assets/logos/instagram.png', url: 'https://www.instagram.com'),
   _Net('TikTok', 'assets/logos/tiktok.png', url: 'https://www.tiktok.com'),
-  _Net('Dailymotion', 'assets/logos/dailymotion.png', url: 'https://www.dailymotion.com'),
+  _Net('Dailymotion', 'assets/logos/dailymotion.png', route: '/dm'),
 ];
 
 /// Ligne de raccourcis « réseaux » sur l'accueil, à la manière de Vidmate.
-/// YouTube s'ouvre dans l'application ; les autres ouvrent le site ou l'application
-/// du réseau (le visiteur s'y connecte avec son propre compte).
+/// YouTube et Dailymotion s'ouvrent dans leurs écrans de l'appli (défilement de vidéos) ;
+/// Facebook, Instagram et TikTok s'ouvrent dans une page intégrée à l'appli (route /social),
+/// où le visiteur se connecte avec son propre compte. Un bouton permet d'ouvrir l'application d'origine.
 class SocialRow extends StatelessWidget {
   const SocialRow({super.key});
 
-  Future<void> _open(BuildContext context, _Net n) async {
+  void _open(BuildContext context, _Net n) {
     if (n.route != null) {
       context.push(n.route!);
       return;
     }
-    var ok = false;
-    try {
-      ok = await launchUrl(Uri.parse(n.url!), mode: LaunchMode.externalApplication);
-    } catch (_) {}
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Impossible d’ouvrir ${n.label}.')),
-      );
-    }
+    context.push('/social?n=${Uri.encodeQueryComponent(n.label)}&u=${Uri.encodeQueryComponent(n.url!)}');
   }
 
   @override
