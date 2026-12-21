@@ -179,12 +179,15 @@ export function buildSeedList() {
     ...ADULT.map(([n, u]) => ({ name: n, type: 'adult_tv', value: u, license: 'iptv-org', downloadable: false, allowHttp: true })),
     ...SERIES.map(([n, u]) => ({ name: n, type: 'series_feed', value: u, license: '', downloadable: true, allowHttp: true })),
     // Musique libre (Creative Commons). Nécessite la variable JAMENDO_CLIENT_ID sur Render ; sans clé, la source reste muette.
-    { name: 'Jamendo • Musique libre', type: 'jamendo', value: '', license: 'Creative Commons (Jamendo)', downloadable: false },
+    { name: 'Jamendo • Musique libre', type: 'jamendo', value: '', license: 'Creative Commons (Jamendo)', downloadable: true },
     // BD libres (fichiers .cbz sous licence libre, vérifiés un par un).
     { name: 'BD libres • Internet Archive', type: 'internet_archive_comics', value: '', license: 'Licences libres (vérifiées par BD)', downloadable: true },
     ...TELEGRAM.map(([n, u]) => ({ name: n, type: 'telegram', value: u, license: 'Contenu de l’administrateur', downloadable: true })),
     ...YOUTUBE.map(([n, u]) => ({ name: n, type: 'youtube', value: u, license: '', downloadable: false })),
     // Recherche d'un film par son titre sur YouTube (méthode officielle). Nécessite YOUTUBE_API_KEY sur Render.
-    { name: 'YouTube • Recherche officielle', type: 'youtube_search', value: '', license: '', downloadable: false }
+    { name: 'YouTube • Recherche officielle', type: 'youtube_search', value: '', license: '', downloadable: false },
+    // Vidéos libres PeerTube (recherche publique, sans clé) et vidéos Dailymotion (ouvertes dans l'appli Dailymotion).
+    { name: 'PeerTube • Vidéos libres', type: 'peertube', value: '', license: 'Creative Commons (PeerTube)', downloadable: true },
+    { name: 'Dailymotion', type: 'dailymotion', value: '', license: '', downloadable: false }
   ];
 }
