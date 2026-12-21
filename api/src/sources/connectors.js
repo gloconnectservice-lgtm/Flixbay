@@ -5,6 +5,8 @@ import { assertPublicHttps, assertAllowedUrl, allowedSchemes, safeFetchText, htt
 import { moviebox } from './moviebox.js';
 import { telegram } from './telegram.js';
 import { youtubeScraper } from './youtube_scraper.js';
+import { peertube } from './peertube.js';
+import { dailymotion } from './dailymotion.js';
 
 // Chaque connecteur a la même forme :
 //   meta     : description pour le formulaire d'administration
@@ -882,6 +884,8 @@ export const CONNECTORS = {
   jamendo,
   youtube,
   youtube_search: youtubeSearch,
+  peertube,
+  dailymotion,
   moviebox,
   telegram,
   youtube_scraper: youtubeScraper
