@@ -163,10 +163,110 @@ const YOUTUBE = [
   ['YouTube • Culture • BiTS (ARTE)', 'https://www.youtube.com/user/bitsarte'],
   ['YouTube • Culture • Le Vortex (ARTE)', 'https://www.youtube.com/@LeVortexARTE'],
   ['YouTube • Culture • Joueur du Grenier', 'https://www.youtube.com/user/joueurdugrenier'],
-  ['YouTube • Culture • TheGreatReview', 'https://www.youtube.com/@TheGreatReview']
+  ['YouTube • Culture • TheGreatReview', 'https://www.youtube.com/@TheGreatReview'],
+  // Films nigérians doublés en français (droits à vérifier chaîne par chaîne avant publication).
+  ['YouTube • Nollywood en français • Films Africains en Français', 'https://www.youtube.com/channel/UCGDnM2El50r6OTS8WGXHdLQ'],
+  ['YouTube • Nollywood en français • La Africaine TV', 'https://www.youtube.com/channel/UCChDbb_CL932f_Z6KJqcukA'],
+  ['YouTube • Nollywood en français • Nolly French TV', 'https://www.youtube.com/channel/UCXXq0-yn9EVizv7wIRartMw'],
+  ['YouTube • Nollywood en français • Films Nollywood 5 Étoiles', 'https://www.youtube.com/channel/UC3I5onUB4Hh9NumHGkBdNHg'],
+  // Animation chinoise : chaînes officielles (sous-titres, pas forcément en français).
+  ['YouTube • Animé chinois officiel • Yuewen Animation', 'https://www.youtube.com/channel/UCM5qb75ErC1JMmdgWjN8HJA'],
+  ['YouTube • Animé chinois officiel • Youku Animation', 'https://www.youtube.com/channel/UCcYw1UUwxjIMYfvmdQrcyUA'],
   // ['Ma chaîne', 'https://www.youtube.com/@machaine'],
 ];
 // -----------------------------------------------------------------------------
+
+// ============================================================================
+// API PERSONNALISÉES : lien / endpoint + clé + schéma, déclarés dans le code
+// ----------------------------------------------------------------------------
+// 1. Dupliquez un exemple ci-dessous, remplacez « A-REMPLIR » par votre adresse (https).
+//    Tant que l'adresse contient « A-REMPLIR », la source est ignorée.
+// 2. NE METTEZ PAS la clé ici (ce fichier est sur GitHub). Sur Render : Environment →
+//    ajoutez une variable dont le nom commence par SRC_ (ex. SRC_MON_API_KEY),
+//    puis écrivez ce nom dans `secretEnv`.
+// 3. Déposez le fichier : Render redémarre et crée la source (réglages relus à chaque démarrage).
+//
+// Joker dans le lien, les en-têtes et le corps : {q} = texte recherché, {key} = clé.
+// Champs de `config` (tous facultatifs) :
+//   auth       : 'auto' | 'none' | 'bearer' | 'basic' | 'header' | 'prefix' | 'query' | 'cookie'
+//   authName   : nom de l'en-tête, du paramètre ou du cookie (selon `auth`)
+//   authPrefix : préfixe de l'en-tête quand auth = 'prefix' (ex. 'Token')
+//   secretEnv  : nom de la variable Render qui contient la clé
+//   method     : 'GET' | 'POST' | 'PUT' | 'PATCH'      headers : 'Nom: valeur\nAutre: valeur'
+//   bodyType   : 'json' | 'graphql' | 'form' | 'text' | 'xml'      body : corps de la requête
+//   format     : 'auto' | 'json' | 'ndjson' | 'xml' | 'csv' | 'm3u'
+//   listPath   : chemin de la liste de résultats (ex. 'data.results'), vide = détecté
+//   map        : schéma de la réponse, champ → chemin. Champs : title, id, stream, file, files,
+//                pages, poster, year, description, kind, license.
+//                Chemins : 'a.b[0].c', 'a.*.c', choix multiples 'x|y', modèle 'https://cdn.exemple.com/{id}.m3u8'
+//   defaultKind: 'video' | 'audio' | 'podcast' | 'comic' | 'webtoon' | 'radio' | 'tv' | 'series'
+//   pageParam / pages : pagination (ex. 'page' et 3 pages lues)
+// ============================================================================
+const CUSTOM_APIS = [
+  // JSON + jeton Bearer, schéma reconnu automatiquement
+  {
+    name: 'Mon API films (Bearer)',
+    value: 'https://A-REMPLIR.exemple.com/api/search?q={q}',
+    config: { auth: 'bearer', secretEnv: 'SRC_FILMS_KEY' }
+  },
+  // Clé dans le lien (?api_key=…)
+  {
+    name: 'Mon API séries (clé dans le lien)',
+    value: 'https://A-REMPLIR.exemple.com/v1/series?query={q}',
+    config: { auth: 'query', authName: 'api_key', secretEnv: 'SRC_SERIES_KEY' }
+  },
+  // Clé dans un en-tête + schéma décrit à la main
+  {
+    name: 'Mon API musique (en-tête X-API-Key)',
+    value: 'https://A-REMPLIR.exemple.com/music/search?term={q}',
+    config: {
+      auth: 'header', authName: 'X-API-Key', secretEnv: 'SRC_MUSIC_KEY',
+      listPath: 'data.tracks', defaultKind: 'audio',
+      map: { id: 'trackId', title: 'name', poster: 'cover.url', stream: 'audio.mp3', year: 'releasedAt' }
+    }
+  },
+  // Recherche par POST + corps JSON
+  {
+    name: 'Mon API (POST JSON)',
+    value: 'https://A-REMPLIR.exemple.com/api/search',
+    config: { method: 'POST', bodyType: 'json', body: '{"search":"{q}","limit":20}', auth: 'bearer', secretEnv: 'SRC_POST_KEY' }
+  },
+  // GraphQL
+  {
+    name: 'Mon API GraphQL',
+    value: 'https://A-REMPLIR.exemple.com/graphql',
+    config: {
+      method: 'POST', bodyType: 'graphql', auth: 'bearer', secretEnv: 'SRC_GRAPHQL_KEY',
+      body: '{"query":"{ search(term: \\"{q}\\") { id title image url } }"}',
+      listPath: 'data.search'
+    }
+  },
+  // Flux XML / RSS avec la clé dans le lien ({key})
+  {
+    name: 'Mon flux XML (clé dans le lien)',
+    value: 'https://A-REMPLIR.exemple.com/feed.xml?token={key}',
+    config: { auth: 'none', secretEnv: 'SRC_XML_KEY', format: 'xml' }
+  },
+  // Fichier CSV (colonnes : title, url, image…)
+  {
+    name: 'Mon catalogue CSV',
+    value: 'https://A-REMPLIR.exemple.com/catalogue.csv',
+    config: { format: 'csv', map: { title: 'titre', stream: 'lien', poster: 'affiche' } }
+  },
+  // Playlist M3U protégée par mot de passe (secret = « utilisateur:motdepasse »)
+  {
+    name: 'Ma playlist M3U (Basic)',
+    value: 'https://A-REMPLIR.exemple.com/playlist.m3u',
+    config: { auth: 'basic', secretEnv: 'SRC_M3U_LOGIN', defaultKind: 'tv' }
+  },
+  // Réponse qui ne donne que des identifiants : le lien de lecture est construit par un modèle
+  {
+    name: 'Mon API (lien construit)',
+    value: 'https://A-REMPLIR.exemple.com/api/videos?q={q}',
+    config: { auth: 'bearer', secretEnv: 'SRC_VIDEOS_KEY', map: { stream: 'https://cdn.exemple.com/{id}/index.m3u8' } }
+  }
+];
+const apiReady = (a) => a?.value && !/A-REMPLIR/i.test(a.value);
 
 export function buildSeedList() {
   const tv = (name, value) => ({ name, type: 'live_tv', value, license: 'iptv-org', downloadable: false, allowHttp: true });
@@ -182,6 +282,10 @@ export function buildSeedList() {
     { name: 'Jamendo • Musique libre', type: 'jamendo', value: '', license: 'Creative Commons (Jamendo)', downloadable: true },
     // BD libres (fichiers .cbz sous licence libre, vérifiés un par un).
     { name: 'BD libres • Internet Archive', type: 'internet_archive_comics', value: '', license: 'Licences libres (vérifiées par BD)', downloadable: true },
+    ...CUSTOM_APIS.filter(apiReady).map((a) => ({
+      name: a.name, type: 'custom_api', value: a.value, config: a.config || {},
+      license: a.license || '', downloadable: a.downloadable !== false, allowHttp: a.allowHttp !== false
+    })),
     ...TELEGRAM.map(([n, u]) => ({ name: n, type: 'telegram', value: u, license: 'Contenu de l’administrateur', downloadable: true })),
     ...YOUTUBE.map(([n, u]) => ({ name: n, type: 'youtube', value: u, license: '', downloadable: false })),
     // Recherche d'un film par son titre sur YouTube (méthode officielle). Nécessite YOUTUBE_API_KEY sur Render.

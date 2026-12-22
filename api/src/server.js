@@ -14,6 +14,8 @@ import engine from './routes/engine.js';
 import streams from './routes/streams.js';
 import youtubeFeed from './routes/youtube_feed.js';
 import dailymotionFeed from './routes/dailymotion_feed.js';
+import musicFeed from './routes/music_feed.js';
+import peertubeFeed from './routes/peertube_feed.js';
 import homeMix from './routes/home_mix.js';
 
 const app = Fastify({ logger: true });
@@ -49,6 +51,8 @@ await app.register(engine);
 await app.register(streams);
 await app.register(youtubeFeed);
 await app.register(dailymotionFeed);
+await app.register(musicFeed);
+await app.register(peertubeFeed);
 await app.register(homeMix);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
 
