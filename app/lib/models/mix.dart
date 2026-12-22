@@ -9,7 +9,7 @@ class MixItem {
     this.ref,
   });
 
-  /// tmdb | youtube | music | radio | tv
+  /// tmdb | youtube | music | radio | tv | pt
   final String kind, id, title, subtitle;
   final String? image, ref;
 
@@ -39,9 +39,10 @@ class MixData {
     this.music = const [],
     this.radio = const [],
     this.tv = const [],
+    this.peertube = const [],
   });
 
-  final List<MixItem> banner, youtube, music, radio, tv;
+  final List<MixItem> banner, youtube, music, radio, tv, peertube;
 
   static List<MixItem> _l(dynamic v) => (v as List? ?? [])
       .map((e) => MixItem.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -53,6 +54,7 @@ class MixData {
         music: _l(j['music']),
         radio: _l(j['radio']),
         tv: _l(j['tv']),
+        peertube: _l(j['peertube']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -61,5 +63,6 @@ class MixData {
         'music': music.map((e) => e.toJson()).toList(),
         'radio': radio.map((e) => e.toJson()).toList(),
         'tv': tv.map((e) => e.toJson()).toList(),
+        'peertube': peertube.map((e) => e.toJson()).toList(),
       };
 }
