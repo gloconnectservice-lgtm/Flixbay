@@ -7,6 +7,7 @@ import { telegram } from './telegram.js';
 import { youtubeScraper } from './youtube_scraper.js';
 import { peertube } from './peertube.js';
 import { dailymotion } from './dailymotion.js';
+import { customApi } from './custom_api.js';
 
 // Chaque connecteur a la même forme :
 //   meta     : description pour le formulaire d'administration
@@ -258,7 +259,8 @@ const radio = {
         kind: 'radio',
         title: String(s.name || '').trim().slice(0, 120),
         year: '',
-        poster: isHttps(s.favicon) ? s.favicon : null,
+        // Certaines stations ont pour logo l'icône de Facebook : on l'ignore (l'appli met une icône de radio).
+        poster: isHttps(s.favicon) && !/facebook|fbcdn|fbsbx|fb\.com/i.test(s.favicon) ? s.favicon : null,
         note: [s.country, s.codec ? `${s.codec} ${s.bitrate || ''}k` : ''].filter(Boolean).join(' • '),
         downloadable: false,
         streamUrl: s.url_resolved
@@ -884,6 +886,7 @@ export const CONNECTORS = {
   jamendo,
   youtube,
   youtube_search: youtubeSearch,
+  custom_api: customApi,
   peertube,
   dailymotion,
   moviebox,

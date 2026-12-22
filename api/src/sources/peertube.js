@@ -20,7 +20,7 @@ async function json(url, timeoutMs) {
 const safeName = (t, res) => `${String(t || 'video').replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80)}-${res || 'x'}p.mp4`;
 
 // Lien de lecture (HLS en priorité, sinon MP4) et fichier téléchargeable (MP4 d'au plus 720 p).
-async function playable(video) {
+export async function playable(video) {
   try {
     const origin = new URL(video.url).origin;
     const d = await json(`${origin}/api/v1/videos/${encodeURIComponent(video.uuid)}`, 3000);

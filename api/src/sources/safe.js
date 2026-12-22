@@ -104,3 +104,51 @@ export async function safeFetchText(urlStr, { timeoutMs = 7000, maxBytes = 3_000
   }
   throw new Error('Trop de redirections');
 }
+
+// Requête libre (méthode, en-têtes, corps) vers une adresse https publique.
+// Chaque redirection est revérifiée ; les en-têtes personnalisés (clés, jetons, cookies)
+// ne sont JAMAIS renvoyés vers un autre site que celui saisi par l'administrateur.
+const FORBIDDEN_HEADERS = /^(host|content-length|connection|transfer-encoding|upgrade|te|trailer|expect|keep-alive|proxy-.*)$/i;
+export const cleanHeaderName = (n) => {
+  const name = String(n || '').trim();
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,60}$/.test(name) || FORBIDDEN_HEADERS.test(name)) return null;
+  return name;
+};
+
+export async function safeFetchRequest(
+  urlStr,
+  { method = 'GET', headers = {}, body, timeoutMs = 9000, maxBytes = 3_000_000 } = {}
+) {
+  let url = urlStr;
+  let m = String(method).toUpperCase();
+  let b = body;
+  let h = { 'User-Agent': 'Flixbay/1.0', ...headers };
+  const origin = parseUrl(urlStr).origin;
+  for (let hop = 0; hop < 4; hop++) {
+    await assertPublicHttps(url);
+    const res = await fetch(url, {
+      method: m,
+      headers: h,
+      body: m === 'GET' || m === 'HEAD' ? undefined : b,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      url = new URL(loc, url).toString();
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && m === 'POST')) {
+        m = 'GET';
+        b = undefined;
+      }
+      if (new URL(url).origin !== origin) h = { 'User-Agent': 'Flixbay/1.0' };
+      continue;
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!res.ok) {
+      throw Object.assign(new Error(`La source répond avec l’erreur ${res.status}`), { status: res.status });
+    }
+    if (buf.length > maxBytes) throw new Error('Réponse trop volumineuse');
+    return { text: buf.toString('utf-8'), status: res.status, contentType: res.headers.get('content-type') || '' };
+  }
+  throw new Error('Trop de redirections');
+}
