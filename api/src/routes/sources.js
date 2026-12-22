@@ -4,6 +4,7 @@ import { requireAdmin } from '../auth.js';
 import { CONNECTORS, typeInfo } from '../sources/connectors.js';
 import { assertPublicHttps, httpError, withTimeout } from '../sources/safe.js';
 import { searchAll, browseKind } from '../sources/search.js';
+import { publicConfig, normalizeConfig, probe } from '../sources/custom_api.js';
 
 const view = (d) => ({
   id: String(d._id),
@@ -19,7 +20,8 @@ const view = (d) => ({
   allowRtsp: !!d.allowRtsp,
   allowedExtensions: Array.isArray(d.allowedExtensions) ? d.allowedExtensions : [],
   enabled: d.enabled !== false,
-  lastTest: d.lastTest || null
+  lastTest: d.lastTest || null,
+  config: publicConfig(d.config)
 });
 
 // « mp4, .MP3 webm » -> ['mp4', 'mp3', 'webm']
@@ -80,6 +82,20 @@ export default async function sources(app) {
     sources: (await getSources().find().sort({ createdAt: -1 }).toArray()).map(view)
   }));
 
+  // Détection automatique : essaie l'authentification, lit la réponse et propose le schéma
+  app.post('/api/admin/sources/probe', admin, async (req) => {
+    const b = req.body || {};
+    const value = String(b.value || '').trim().slice(0, 2000);
+    if (!value) throw httpError(400, 'Renseignez le lien ou l’endpoint');
+    const existing = b.id ? (await getSources().findOne({ _id: oid(b.id) }))?.config || {} : {};
+    const cfg = normalizeConfig({ auth: 'auto', ...(b.config || {}) }, existing);
+    try {
+      return await probe(value, cfg, String(b.q || 'a'));
+    } catch (e) {
+      throw httpError(400, String(e.message || 'Test impossible').slice(0, 160));
+    }
+  });
+
   app.post('/api/admin/sources', admin, async (req) => {
     const b = req.body || {};
     const type = String(b.type || '');
@@ -97,11 +113,12 @@ export default async function sources(app) {
     // Protocoles supplémentaires (https est toujours accepté) et extensions autorisées
     const flags = Object.fromEntries(FLAGS.map((f) => [f, !auto && b[f] === true]));
     const allowedExtensions = auto ? [] : cleanExts(b.allowedExtensions);
-    const raw = String(b.value || '').trim().slice(0, 500);
+    const raw = String(b.value || '').trim().slice(0, connector.meta.config ? 2000 : 500);
     if (connector.meta.valueRequired && !raw) throw httpError(400, `${connector.meta.valueLabel} : champ obligatoire`);
     const value = await connector.validate(raw, flags);
+    const config = connector.meta.config ? connector.normalizeConfig(b.config || {}) : undefined;
     if ((await getSources().countDocuments()) >= 300) throw httpError(400, 'Limite de 300 sources atteinte');
-    const doc = { name, type, value, license, proofUrl, downloadable, ...flags, allowedExtensions, enabled: true, createdAt: new Date() };
+    const doc = { name, type, value, license, proofUrl, downloadable, ...flags, allowedExtensions, ...(config ? { config } : {}), enabled: true, createdAt: new Date() };
     const r = await getSources().insertOne(doc);
     return { source: view({ ...doc, _id: r.insertedId }) };
   });
@@ -130,8 +147,13 @@ export default async function sources(app) {
         }
       }
       if (b.allowedExtensions !== undefined) set.allowedExtensions = cleanExts(b.allowedExtensions);
+      // API personnalisée : lien, clé, authentification et schéma modifiables (clé laissée vide = conservée)
+      if (connector?.meta.config) {
+        if (typeof b.value === 'string' && b.value.trim()) set.value = b.value.trim().slice(0, 2000);
+        if (b.config && typeof b.config === 'object') set.config = connector.normalizeConfig(b.config, doc.config || {});
+      }
       // Si on retire un protocole, l'adresse enregistrée doit rester valide
-      if (flagsTouched && connector) await connector.validate(doc.value || '', { ...doc, ...set });
+      if ((flagsTouched || set.value) && connector) await connector.validate(set.value || doc.value || '', { ...doc, ...set });
     }
     if (Object.keys(set).length) await getSources().updateOne({ _id }, { $set: set });
     return { source: view({ ...doc, ...set }) };

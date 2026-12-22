@@ -4,6 +4,8 @@ import { CONNECTORS } from '../sources/connectors.js';
 import { finalize } from '../sources/search.js';
 import { withTimeout } from '../sources/safe.js';
 import { loadAll as loadYoutube } from './youtube_feed.js';
+import { fetchPage as musicPage } from './music_feed.js';
+import { fetchPage as filmsPage } from './peertube_feed.js';
 
 // Accueil « mélange » : bandeau défilant + rangées YouTube, musique (Jamendo), radios et TV.
 // Les fiches TMDB du bandeau sont des informations, pas des contenus lisibles.
@@ -65,13 +67,36 @@ const peekYoutube = async () => {
   }
 };
 
-// --- Musique libre (Jamendo)
+// --- Musique libre (Jamendo) : 24 titres d'une page au hasard (même mémoire que la section Musique)
 async function musicHits() {
-  const src = (await getSources().find({ enabled: true, type: 'jamendo' }).limit(1).toArray())[0] || {
-    name: 'Jamendo', type: 'jamendo', value: '', license: ''
-  };
-  return CONNECTORS.jamendo.search(src, '');
+  const page = 1 + Math.floor(Math.random() * 4);
+  const r = await cached(`musicfeed::${page}:`, 600, () => musicPage(page, '', ''));
+  return r.items;
 }
+
+// --- Films PeerTube : on lit la liste si elle est prête, sinon on la prépare en arrière-plan
+const PT_KEY = 'ptfeed:fr:1';
+const PT_TTL = 900;
+let ptWarming = false;
+function warmPeertube() {
+  if (ptWarming) return;
+  ptWarming = true;
+  cached(PT_KEY, PT_TTL, () => filmsPage(1, 'fr'))
+    .catch(() => {})
+    .finally(() => {
+      ptWarming = false;
+    });
+}
+const peekPeertube = async () => {
+  try {
+    const r = await cached(PT_KEY, PT_TTL, () => {
+      throw new Error('pas encore prêt');
+    });
+    return r.items || [];
+  } catch {
+    return [];
+  }
+};
 
 // --- Radios et TV en direct : seulement les sources de ce type (quelques-unes, au hasard)
 async function liveHits(type, kind) {
@@ -89,12 +114,14 @@ async function liveHits(type, kind) {
 
 async function buildMix(eco) {
   warmYoutube();
-  const [tm, yt, mu, ra, tv] = await Promise.allSettled([
+  warmPeertube();
+  const [tm, yt, mu, ra, tv, pt] = await Promise.allSettled([
     withTimeout(tmdb.bannerOf('/trending/all/day', eco), 8000),
     peekYoutube(),
     withTimeout(musicHits(), 9000),
     withTimeout(liveHits('radio', 'radio'), 10000),
-    withTimeout(liveHits('live_tv', 'tv'), 10000)
+    withTimeout(liveHits('live_tv', 'tv'), 10000),
+    peekPeertube()
   ]);
 
   const tmdbItems = val(tm).map((m) => ({
@@ -106,9 +133,14 @@ async function buildMix(eco) {
     kind: 'youtube', id: v.id, title: v.title, subtitle: v.channel || 'YouTube',
     image: v.poster || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, ref: v.id
   }));
-  const music = shuffle(val(mu)).slice(0, 12).filter((h) => h.streamUrl).map((h) => ({
-    kind: 'music', id: `m:${h.ref}`, title: h.title, subtitle: h.note || 'Musique libre',
-    image: h.poster || null, ref: h.streamUrl
+  const music = shuffle(val(mu)).slice(0, 18).filter((t) => t.audio).map((t) => ({
+    kind: 'music', id: `m:${t.id}`, title: `${t.title} — ${t.artist}`.slice(0, 120), subtitle: t.license || 'Musique libre',
+    image: t.image || null, ref: t.audio
+  }));
+  // Films PeerTube (catégorie « Films » seulement) : un toucher lance la lecture dans l'appli
+  const peertube = shuffle(val(pt)).slice(0, 12).filter((f) => f.stream).map((f) => ({
+    kind: 'pt', id: `pt:${f.id}`, title: f.title, subtitle: `${f.channel} · ${f.minutes} min`,
+    image: f.poster || null, ref: f.stream
   }));
   const radio = shuffle(val(ra)).slice(0, 12).filter((h) => h.streamUrl).map((h) => ({
     kind: 'radio', id: h.id, title: h.title, subtitle: h.note || 'En direct', image: h.poster || null, ref: h.streamUrl
@@ -121,13 +153,13 @@ async function buildMix(eco) {
     [tmdbItems, youtube, music].map((l) => l.filter((x) => x.image)),
     12
   );
-  if (!banner.length && !youtube.length && !music.length && !radio.length && !tvItems.length) {
+  if (!banner.length && !youtube.length && !music.length && !radio.length && !tvItems.length && !peertube.length) {
     throw new Error('Aucune source disponible');
   }
   const complete = youtube.length > 0 && (radio.length > 0 || tvItems.length > 0);
   return {
     complete,
-    data: { generatedAt: new Date().toISOString(), banner, youtube, music, radio, tv: tvItems }
+    data: { generatedAt: new Date().toISOString(), banner, youtube, music, radio, tv: tvItems, peertube }
   };
 }
 
