@@ -71,6 +71,12 @@ class AdminApi {
     return Map<String, dynamic>.from(d['config'] as Map);
   }
 
+  /// Détection automatique : essaie l'authentification, lit la réponse et propose le schéma.
+  Future<Map<String, dynamic>> probe(Map<String, dynamic> body) async {
+    final d = _ok(await _dio.post('/api/admin/sources/probe', data: body, options: _o));
+    return Map<String, dynamic>.from(d as Map);
+  }
+
   Future<Map<String, dynamic>> test(String id) async {
     final d = _ok(await _dio.post('/api/admin/sources/$id/test', options: _o));
     return Map<String, dynamic>.from(d['lastTest'] as Map);
