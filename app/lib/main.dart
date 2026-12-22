@@ -30,6 +30,8 @@ import 'screens/reader_screen.dart';
 import 'screens/youtube_feed_screen.dart';
 import 'screens/social_web_screen.dart';
 import 'screens/dailymotion_feed_screen.dart';
+import 'screens/music_screen.dart';
+import 'screens/peertube_feed_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +56,8 @@ final _router = GoRouter(routes: [
   GoRoute(path: '/radio', builder: (_, __) => const RadioScreen()),
   GoRoute(path: '/youtube', builder: (_, __) => const YoutubeFeedScreen()),
   GoRoute(path: '/dm', builder: (_, __) => const DailymotionFeedScreen()),
+  GoRoute(path: '/music', builder: (_, __) => const MusicScreen()),
+  GoRoute(path: '/pt', builder: (_, __) => const PeertubeFeedScreen()),
   GoRoute(
       path: '/social',
       builder: (_, state) => SocialWebScreen(
