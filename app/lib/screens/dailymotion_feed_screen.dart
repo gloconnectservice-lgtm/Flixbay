@@ -147,7 +147,9 @@ class _DmPage extends StatelessWidget {
   }
 }
 
-/// Lecteur officiel Dailymotion (page « embed ») dans une WebView : lecture automatique.
+/// Lecteur officiel Dailymotion dans une WebView : lecture automatique.
+/// La page « embed » refuse (« Forbidden ») d'être ouverte seule : on l'affiche donc dans un cadre (iframe)
+/// d'une petite page qui a l'adresse de l'API de Flixbay comme origine, comme sur un vrai site.
 class _DmPlayer extends StatefulWidget {
   const _DmPlayer({super.key, required this.id});
   final String id;
@@ -167,17 +169,22 @@ class _DmPlayerState extends State<_DmPlayer> {
       ..setNavigationDelegate(NavigationDelegate(
         onNavigationRequest: (r) {
           final u = Uri.tryParse(r.url);
-          final ok = u != null && (u.host == 'dailymotion.com' || u.host.endsWith('.dailymotion.com'));
-          // Les cadres internes (publicités) sont libres ; la page principale reste sur Dailymotion.
-          return (!r.isMainFrame || ok) ? NavigationDecision.navigate : NavigationDecision.prevent;
+          final dm = u != null && (u.host == 'dailymotion.com' || u.host.endsWith('.dailymotion.com'));
+          final own = r.url.startsWith(apiBaseUrl) || r.url.startsWith('about:');
+          // Les cadres internes (publicités) sont libres ; la page principale reste chez nous ou chez Dailymotion.
+          return (!r.isMainFrame || dm || own) ? NavigationDecision.navigate : NavigationDecision.prevent;
         },
       ));
     final platform = _c.platform;
     if (platform is AndroidWebViewController) {
       platform.setMediaPlaybackRequiresUserGesture(false);
     }
-    _c.loadRequest(Uri.parse(
-        'https://www.dailymotion.com/embed/video/${widget.id}?autoplay=1&queue-enable=0&sharing-enable=0'));
+    final html = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="referrer" content="origin"><style>html,body{margin:0;height:100%;background:#000}'
+        'iframe{border:0;width:100%;height:100%}</style></head><body>'
+        '<iframe src="https://www.dailymotion.com/embed/video/${widget.id}?autoplay=1&queue-enable=0&sharing-enable=0" '
+        'allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe></body></html>';
+    _c.loadHtmlString(html, baseUrl: apiBaseUrl);
   }
 
   @override

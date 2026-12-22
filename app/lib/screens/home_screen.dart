@@ -29,6 +29,13 @@ void openMix(BuildContext context, MixItem it) {
       'isLive': false,
       'subtitle': it.subtitle,
     });
+  } else if (it.kind == 'pt' && r != null) {
+    context.push('/player', extra: {
+      'title': it.title,
+      'source': r,
+      'local': false,
+      'poster': it.image,
+    });
   } else if (it.kind == 'radio') {
     context.push('/radio');
   } else if (it.kind == 'tv') {
@@ -42,6 +49,8 @@ IconData _iconOf(String kind) {
       return Icons.smart_display;
     case 'music':
       return Icons.music_note;
+    case 'pt':
+      return Icons.theaters;
     case 'radio':
       return Icons.radio;
     case 'tv':
@@ -57,6 +66,8 @@ String _labelOf(String kind) {
       return 'YouTube';
     case 'music':
       return 'Musique';
+    case 'pt':
+      return 'Film';
     case 'radio':
       return 'Radio';
     case 'tv':
@@ -69,6 +80,7 @@ String _labelOf(String kind) {
 String _buttonOf(String kind) {
   switch (kind) {
     case 'youtube':
+    case 'pt':
       return 'Regarder';
     case 'music':
       return 'Écouter';
@@ -157,7 +169,10 @@ class HomeScreen extends ConsumerWidget {
                 _MixRow('YouTube à regarder', mix.youtube,
                     ar: 16 / 9, width: 170, route: '/youtube'),
               if (mix != null && mix.music.isNotEmpty)
-                _MixRow('Musique libre', mix.music, ar: 1, width: 120),
+                _MixRow('Musique libre', mix.music, ar: 1, width: 120, route: '/music'),
+              if (mix != null && mix.peertube.isNotEmpty)
+                _MixRow('Films PeerTube', mix.peertube,
+                    ar: 16 / 9, width: 170, route: '/pt'),
               if (mix != null && mix.radio.isNotEmpty)
                 _MixRow('Radios en direct', mix.radio,
                     ar: 1, width: 120, route: '/radio'),

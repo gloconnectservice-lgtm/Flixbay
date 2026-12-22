@@ -10,6 +10,9 @@ class ExploreScreen extends StatelessWidget {
 
   static const _tiles = <(IconData, String, String)>[
     (Icons.smart_display, 'YouTube', '/youtube'),
+    (Icons.library_music, 'Musique', '/music'),
+    (Icons.theaters, 'PeerTube', '/pt'),
+    (Icons.slow_motion_video, 'Dailymotion', '/dm'),
     (Icons.radio, 'Radio', '/radio'),
     (Icons.live_tv, 'TV en direct', '/tv'),
     (Icons.podcasts, 'Podcasts', '/podcasts'),
