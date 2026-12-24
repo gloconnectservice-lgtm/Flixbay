@@ -7,7 +7,7 @@ workflows:
       flutter: stable
       vars:
         # Remplacez par l'adresse de votre API Render, sans "/" final
-        API_URL: "https://flixbay-api.onrender.com"
+        API_URL: "https://flixbay.gloconnectservice.workers.dev"
     scripts:
       - name: Creer le projet Android
         script: |
