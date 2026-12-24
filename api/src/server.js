@@ -22,7 +22,17 @@ const app = Fastify({ logger: true });
 
 await app.register(compress, { global: true, encodings: ['br', 'gzip'] });
 await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] });
-await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
+// Limite comptée par personne : Render place des relais devant l'API (req.ip est celle du relais).
+// Cloudflare, devant Render, donne l'adresse réelle du téléphone dans « cf-connecting-ip ».
+// 300 et non 120 : plusieurs abonnés d'un même réseau mobile peuvent partager une adresse.
+await app.register(rateLimit, {
+  max: 300,
+  timeWindow: '1 minute',
+  // Via le relais Flixbay, l'adresse du téléphone arrive dans « x-client-ip », acceptée avec la clé secrète.
+  keyGenerator: (req) =>
+    (process.env.PROXY_KEY && req.headers['x-proxy-key'] === process.env.PROXY_KEY && req.headers['x-client-ip']) ||
+    req.headers['cf-connecting-ip'] || req.ip
+});
 
 // Cache HTTP côté client pour le catalogue uniquement (jamais pour les comptes)
 app.addHook('onSend', async (req, reply) => {
