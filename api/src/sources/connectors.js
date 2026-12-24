@@ -527,6 +527,13 @@ function parseM3u(text) {
       const name = line.includes(',') ? line.slice(line.lastIndexOf(',') + 1).trim() : '';
       const attr = (k) => (line.match(new RegExp(`${k}="([^"]*)"`, 'i')) || [])[1] || '';
       cur = { name: name || attr('tvg-name'), logo: attr('tvg-logo'), group: attr('group-title') };
+    } else if (cur && /^#EXTVLCOPT:/i.test(line)) {
+      // Certaines chaînes exigent un « Referer » ou un « User-Agent » : on les garde pour le lecteur
+      const m = /^#EXTVLCOPT:\s*http-(referrer|referer|user-agent)\s*=\s*(.+)$/i.exec(line);
+      if (m) {
+        if (/user-agent/i.test(m[1])) cur.ua = m[2].trim().slice(0, 300);
+        else cur.ref = m[2].trim().slice(0, 500);
+      }
     } else if (!line.startsWith('#') && cur) {
       out.push({ ...cur, url: line });
       cur = null;
@@ -534,6 +541,13 @@ function parseM3u(text) {
   }
   return out;
 }
+// L'adresse de lecture porte ces en-têtes après un « # » (jamais envoyé au site) : #ref=…&ua=…
+const withHeaders = (c) => {
+  const q = [];
+  if (c.ref) q.push(`ref=${encodeURIComponent(c.ref)}`);
+  if (c.ua) q.push(`ua=${encodeURIComponent(c.ua)}`);
+  return q.length ? `${c.url}#${q.join('&')}` : c.url;
+};
 // Qualité annoncée dans le nom : « Africa 24 (1080p) » -> 1080 (0 si absente)
 const qualityOf = (n) => Number((String(n).match(/\((\d{3,4})p\)/i) || [])[1]) || 0;
 const baseName = (n) => String(n).replace(/\s*\(\d{3,4}p\)/gi, '').replace(/\s*\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
@@ -567,7 +581,7 @@ async function playlistHits(source, q, kind) {
       poster: c.logo && urlOk(source, c.logo) ? c.logo : null,
       note: c.group || source.license || '',
       downloadable: false,
-      streamUrl: c.url
+      streamUrl: withHeaders(c)
     }));
 }
 
