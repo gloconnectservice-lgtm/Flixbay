@@ -63,9 +63,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Réessayer : efface l'erreur précédente (sinon elle restait affichée même si la lecture réussissait).
     if (_error != null) setState(() { _error = null; _detail = null; });
     try {
-      final v = widget.local
-          ? VideoPlayerController.file(File(widget.source))
-          : VideoPlayerController.networkUrl(Uri.parse(widget.source));
+      final v = widget.local ? VideoPlayerController.file(File(widget.source)) : _network();
       await v.initialize();
       if (!mounted) {
         await v.dispose();
@@ -93,8 +91,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  static const _browserUa =
+      'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
+
+  /// Adresse sans le « # » où le serveur place le Referer / User-Agent exigés par certaines chaînes.
+  String get _cleanSource => Uri.tryParse(widget.source)?.removeFragment().toString() ?? widget.source;
+
+  VideoPlayerController _network() {
+    final raw = Uri.parse(widget.source);
+    final q = raw.fragment.isEmpty ? <String, String>{} : Uri.splitQueryString(raw.fragment);
+    final uri = raw.removeFragment();
+    final hls = uri.path.toLowerCase().endsWith('.m3u8');
+    final headers = <String, String>{
+      if ((q['ref'] ?? '').isNotEmpty) 'Referer': q['ref']!,
+      if ((q['ua'] ?? '').isNotEmpty) 'User-Agent': q['ua']! else if (hls) 'User-Agent': _browserUa,
+    };
+    return VideoPlayerController.networkUrl(
+      uri,
+      httpHeaders: headers,
+      formatHint: hls ? VideoFormat.hls : null,
+    );
+  }
+
   Future<void> _openExternal() async {
-    final uri = Uri.tryParse(widget.source);
+    final uri = Uri.tryParse(_cleanSource);
     if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Lecteur externe indisponible pour ce fichier.')));
@@ -103,7 +123,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       if (Platform.isAndroid) {
         final intentUri = Uri.parse(
-            'intent:${widget.source}#Intent;type=video/*;action=android.intent.action.VIEW;package=org.videolan.vlc;end');
+            'intent:$_cleanSource#Intent;type=video/*;action=android.intent.action.VIEW;package=org.videolan.vlc;end');
         if (await canLaunchUrl(intentUri)) {
           await launchUrl(intentUri);
           return;
