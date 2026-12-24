@@ -6,7 +6,8 @@ import '../models/title.dart';
 import 'data.dart';
 import 'settings.dart';
 
-/// Fil d'accueil : affiche d'abord la dernière copie enregistrée, puis charge le serveur.
+/// Fil d'accueil : affiche la dernière copie enregistrée et ne redemande
+/// le serveur au démarrage que si elle a plus de 30 minutes.
 class FeedNotifier extends StateNotifier<AsyncValue<FeedData>> {
   FeedNotifier(this._ref) : super(const AsyncValue.loading()) {
     final raw = Hive.box('app').get('cache_feed');
@@ -15,8 +16,12 @@ class FeedNotifier extends StateNotifier<AsyncValue<FeedData>> {
         state = AsyncValue.data(FeedData.fromJson(jsonDecode(raw)));
       } catch (_) {}
     }
-    load();
+    final at = Hive.box('app').get('cache_feed_at', defaultValue: 0) as int;
+    final age = DateTime.now().millisecondsSinceEpoch - at;
+    if (!state.hasValue || age < 0 || age >= _maxAge.inMilliseconds) load();
   }
+
+  static const _maxAge = Duration(minutes: 30);
 
   final Ref _ref;
   Timer? _timer;
@@ -25,6 +30,7 @@ class FeedNotifier extends StateNotifier<AsyncValue<FeedData>> {
     try {
       final data = await _ref.read(apiProvider).feed(force: force);
       Hive.box('app').put('cache_feed', jsonEncode(data.toJson()));
+      Hive.box('app').put('cache_feed_at', DateTime.now().millisecondsSinceEpoch);
       state = AsyncValue.data(data);
     } catch (e, st) {
       if (!state.hasValue) state = AsyncValue.error(e, st);
@@ -37,7 +43,7 @@ class FeedNotifier extends StateNotifier<AsyncValue<FeedData>> {
   void schedule(int minutes) {
     _timer?.cancel();
     if (minutes > 0) {
-      _timer = Timer.periodic(Duration(minutes: minutes), (_) => load(force: true));
+      _timer = Timer.periodic(Duration(minutes: minutes), (_) => load());
     }
   }
 
