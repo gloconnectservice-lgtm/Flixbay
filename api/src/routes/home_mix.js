@@ -169,7 +169,10 @@ const inflight = new Map(); // clé -> promesse en cours
 async function getMix(eco, force) {
   const key = `mix:${eco}`;
   const m = mem.get(key);
-  if (!force && m && Date.now() - m.at < (m.complete ? FULL_TTL : PARTIAL_TTL)) return m.data;
+  const age = m ? Date.now() - m.at : Infinity;
+  // Rechargement forcé ignoré si l'accueil complet a moins de 5 minutes
+  const keep = !force || (m?.complete && age < 5 * 60 * 1000);
+  if (m && keep && age < (m.complete ? FULL_TTL : PARTIAL_TTL)) return m.data;
   if (inflight.has(key)) return inflight.get(key);
   const p = buildMix(eco)
     .then((r) => {
