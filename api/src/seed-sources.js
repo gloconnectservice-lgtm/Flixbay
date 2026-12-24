@@ -172,6 +172,16 @@ const YOUTUBE = [
   // Animation chinoise : chaînes officielles (sous-titres, pas forcément en français).
   ['YouTube • Animé chinois officiel • Yuewen Animation', 'https://www.youtube.com/channel/UCM5qb75ErC1JMmdgWjN8HJA'],
   ['YouTube • Animé chinois officiel • Youku Animation', 'https://www.youtube.com/channel/UCcYw1UUwxjIMYfvmdQrcyUA'],
+  // Chaînes officielles ajoutées pour l'info en direct et les dessins animés (pas de flux payant).
+  ['YouTube • Info • France 24', 'https://www.youtube.com/channel/UCCCPCZNChQdGa9EkATeye4g'],
+  ['YouTube • Jeunesse • TFOU', 'https://www.youtube.com/channel/UCcNkb2VrkXRWrTgzym7ZxTw'],
+  ['YouTube • Jeunesse • Cartoonito France', 'https://www.youtube.com/channel/UCjSg0PDVShgNIfEC8FEdXzA'],
+  ['YouTube • Jeunesse • Cartoon Network France', 'https://www.youtube.com/channel/UCO-sJY43ksC5ir_Jf1YJDew'],
+  ['YouTube • Jeunesse • Boomerang France', 'https://www.youtube.com/channel/UCJZ35DzvSPelEvLtFMQiOpw'],
+  ['YouTube • Jeunesse • Animaj Kids', 'https://www.youtube.com/channel/UCpEBbxMDu1WZWQLx7bn_Hvg'],
+  ['YouTube • Jeunesse • Peppa Pig Français', 'https://www.youtube.com/channel/UCXptamDYEVcU4JCio30hYTw'],
+  ['YouTube • Jeunesse • Les Schtroumpfs', 'https://www.youtube.com/channel/UC4P23XV4BwYtE_Nyx782bQg'],
+  ['YouTube • Jeunesse • C’est pas sorcier', 'https://www.youtube.com/channel/UCENv8pH4LkzvuSV_qHIcslg'],
   // ['Ma chaîne', 'https://www.youtube.com/@machaine'],
 ];
 // -----------------------------------------------------------------------------
@@ -273,6 +283,8 @@ export function buildSeedList() {
   return [
     ...TV_COUNTRIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/countries/${c}.m3u`)),
     ...TV_LANGUAGES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/languages/${c}.m3u`)),
+    // France 24 en français : flux officiel de la chaîne (le flux de la liste publique passe par un site relais tiers).
+    tv('France 24 (officiel)', 'https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_2300.m3u8'),
     ...TV_CATEGORIES.map(([c, n]) => tv(`TV • ${n}`, `https://iptv-org.github.io/iptv/categories/${c}.m3u`)),
     ...RADIO.map(([c, n]) => ({ name: `Radios • ${n}`, type: 'radio', value: c, license: '', downloadable: false })),
     ...PODCASTS.map(([n, u]) => ({ name: n, type: 'rss', value: u, license: 'Radio France', downloadable: true, allowHttp: true })),
