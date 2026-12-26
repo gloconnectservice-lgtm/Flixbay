@@ -1,3 +1,4 @@
+import { deadUrls } from '../routes/dead.js';
 import * as tmdb from '../services/tmdb.js';
 import * as ani from '../services/anilist.js';
 import { getSources } from '../db.js';
@@ -84,12 +85,13 @@ export async function searchAll(q, eco) {
 // interroge uniquement les sources activées par l'administrateur.
 export async function browseKind(kinds, q = '') {
   const sources = await getSources().find({ enabled: true }).toArray();
+  const dead = kinds.includes('tv') ? await deadUrls() : new Set();
   const jobs = sources.map((s) => {
     const c = CONNECTORS[s.type];
     if (!c) return Promise.resolve([]);
     if (s.type === 'moviebox' && !kinds.includes('audio')) return Promise.resolve([]);
     return withTimeout(c.search(s, q), 7000).then((l) =>
-      l.map((h) => finalize(s, h)).filter((h) => kinds.includes(h.kind))
+      l.filter((h) => !dead.has(h.streamUrl)).map((h) => finalize(s, h)).filter((h) => kinds.includes(h.kind))
     );
   });
   const settled = await Promise.allSettled(jobs);

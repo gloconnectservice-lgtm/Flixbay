@@ -137,7 +137,9 @@ const commons = {
 };
 
 // ---------- Flux RSS / podcasts ----------
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', textNodeName: '#text' });
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', textNodeName: '#text',
+  // Les flux Radio France dépassent la limite par défaut de 1000 entités
+  processEntities: { enabled: true, maxTotalExpansions: 200000, maxExpandedLength: 5000000 } });
 
 async function loadRss(url) {
   return cached(`rss:${url}`, 900, async () => {
