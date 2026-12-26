@@ -92,6 +92,7 @@ final _router = GoRouter(routes: [
       return AudioPlayerScreen(
         title: m['title'] as String,
         url: m['url'] as String,
+        image: m['image'] as String?,
         isLive: m['isLive'] as bool? ?? false,
         subtitle: m['subtitle'] as String? ?? '',
       );
