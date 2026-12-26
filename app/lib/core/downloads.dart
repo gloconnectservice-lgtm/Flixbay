@@ -1,3 +1,4 @@
+import 'package:gal/gal.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
@@ -179,6 +180,7 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
     state = [item.copyWith(status: DlStatus.queued, received: 0, clearError: true), ...state];
     _save();
     await _run(item.id);
+    await _toGallery(item.id);
   }
 
   Future<void> resume(String id) async {
@@ -186,6 +188,23 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
     if (it == null || it.status == DlStatus.downloading || it.status == DlStatus.done) return;
     _patch(id, (e) => e.copyWith(status: DlStatus.queued, clearError: true));
     await _run(id);
+    await _toGallery(id);
+  }
+
+  /// Vidéo ou image terminée : copie automatique dans la galerie.
+  Future<void> _toGallery(String id) async {
+    final it = _find(id);
+    if (it == null || it.status != DlStatus.done || it.pages.isNotEmpty) return;
+    final image = RegExp(r'\.(jpg|jpeg|png)$', caseSensitive: false).hasMatch(it.fileName);
+    final video = RegExp(r'\.(mp4|mkv|mov|webm|3gp)$', caseSensitive: false).hasMatch(it.fileName);
+    if (!image && !video) return;
+    try {
+      final path = await localPath(it);
+      await Gal.requestAccess();
+      image ? await Gal.putImage(path) : await Gal.putVideo(path);
+    } catch (_) {
+      // Le fichier reste dans les téléchargements ; le bouton Save permet de réessayer.
+    }
   }
 
   void pause(String id) {
