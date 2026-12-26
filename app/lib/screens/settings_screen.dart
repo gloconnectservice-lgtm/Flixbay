@@ -84,13 +84,6 @@ class SettingsScreen extends ConsumerWidget {
           onTap: () => launchUrl(Uri.parse('$apiBaseUrl/terms'),
               mode: LaunchMode.externalApplication),
         ),
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            "Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.",
-            style: TextStyle(fontSize: 12, color: Colors.white54),
-          ),
-        ),
       ]),
     );
   }

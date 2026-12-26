@@ -15,7 +15,6 @@ class ShortcutsRow extends StatelessWidget {
       (Icons.podcasts, 'Podcasts', '/podcasts'),
       (Icons.menu_book_outlined, 'BD', '/comics'),
       (Icons.movie_filter, 'Feuilletons', '/series'),
-      (Icons.lock_outline, 'Adulte 18+', '/adult'),
       (Icons.workspace_premium, 'Abonnement', '/paywall'),
     ];
     return SizedBox(

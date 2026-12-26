@@ -77,11 +77,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                 : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        widget.isLive ? Icons.radio : Icons.podcasts,
-                        size: 96,
-                        color: kRed,
-                      ),
+                      _Vinyl(spinning: _c?.value.isPlaying ?? false, live: widget.isLive),
                       const SizedBox(height: 24),
                       Text(
                         widget.title,
@@ -123,6 +119,71 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                       ],
                     ],
                   ),
+      ),
+    );
+  }
+}
+
+/// Disque vinyle aux couleurs de l'application : tourne pendant la lecture.
+class _Vinyl extends StatefulWidget {
+  const _Vinyl({required this.spinning, required this.live});
+  final bool spinning;
+  final bool live;
+
+  @override
+  State<_Vinyl> createState() => _VinylState();
+}
+
+class _VinylState extends State<_Vinyl> with SingleTickerProviderStateMixin {
+  late final AnimationController _turn =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4));
+
+  void _sync() {
+    if (widget.spinning && !_turn.isAnimating) _turn.repeat();
+    if (!widget.spinning) _turn.stop();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Vinyl old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RotationTransition(
+      turns: _turn,
+      child: Container(
+        width: 220,
+        height: 220,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: SweepGradient(colors: [
+            Colors.black, Color(0xFF2A2A2A), Colors.black,
+            Color(0xFF2A2A2A), Colors.black,
+          ]),
+          boxShadow: [BoxShadow(color: kDeepRed, blurRadius: 30)],
+        ),
+        child: Container(
+          width: 92,
+          height: 92,
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: kRed),
+          child: Icon(widget.live ? Icons.radio : Icons.podcasts,
+              size: 46, color: Colors.white),
+        ),
       ),
     );
   }

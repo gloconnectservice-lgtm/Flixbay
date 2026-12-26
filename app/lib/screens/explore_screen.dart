@@ -9,6 +9,7 @@ class ExploreScreen extends StatelessWidget {
   const ExploreScreen({super.key});
 
   static const _tiles = <(IconData, String, String)>[
+    (Icons.public, 'Navigateur', '/browser'),
     (Icons.smart_display, 'YouTube', '/youtube'),
     (Icons.library_music, 'Musique', '/music'),
     (Icons.theaters, 'PeerTube', '/pt'),
@@ -18,7 +19,6 @@ class ExploreScreen extends StatelessWidget {
     (Icons.podcasts, 'Podcasts', '/podcasts'),
     (Icons.menu_book_outlined, 'BD et mangas', '/comics'),
     (Icons.movie_filter, 'Feuilletons', '/series'),
-    (Icons.lock_outline, 'Adulte 18+', '/adult'),
     (Icons.workspace_premium, 'Abonnement', '/paywall'),
   ];
 
