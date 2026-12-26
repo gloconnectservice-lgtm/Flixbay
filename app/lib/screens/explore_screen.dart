@@ -19,7 +19,15 @@ class ExploreScreen extends StatelessWidget {
     (Icons.podcasts, 'Podcasts', '/podcasts'),
     (Icons.menu_book_outlined, 'BD et mangas', '/comics'),
     (Icons.movie_filter, 'Feuilletons', '/series'),
-    (Icons.workspace_premium, 'Abonnement', '/paywall'),
+  ];
+
+  static const _colors = <List<Color>>[
+    [Color(0xFFE50914), Color(0xFF7A0008)],
+    [Color(0xFF7B2FF7), Color(0xFF2A0A6B)],
+    [Color(0xFFFF7A18), Color(0xFF9A2A00)],
+    [Color(0xFF0FB9B1), Color(0xFF04524E)],
+    [Color(0xFF2F80ED), Color(0xFF0B2F66)],
+    [Color(0xFFD6336C), Color(0xFF5C0F2C)],
   ];
 
   @override
@@ -52,28 +60,45 @@ class ExploreScreen extends StatelessWidget {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            childAspectRatio: 2.6,
+            childAspectRatio: 1.45,
             children: [
               for (final t in _tiles)
-                Material(
-                  color: kSurface,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => context.push(t.$3),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Row(children: [
-                        Icon(t.$1, color: kRed),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(t.$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ),
-                      ]),
+                Ink(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: _colors[_tiles.indexOf(t) % _colors.length],
                     ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => context.push(t.$3),
+                    child: Stack(children: [
+                      Positioned(
+                        right: -8,
+                        bottom: -10,
+                        child: Icon(t.$1, size: 76, color: Colors.white24),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Icon(t.$1, color: Colors.white, size: 28),
+                            Text(t.$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                      ),
+                    ]),
                   ),
                 ),
             ],
