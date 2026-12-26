@@ -13,12 +13,14 @@ class AudioPlayerScreen extends StatefulWidget {
     required this.url,
     this.subtitle = '',
     this.isLive = false,
+    this.image,
   });
 
   final String title;
   final String url;
   final String subtitle;
   final bool isLive;
+  final String? image;
 
   @override
   State<AudioPlayerScreen> createState() => _AudioPlayerScreenState();
@@ -71,7 +73,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                 : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _Vinyl(spinning: _c?.value.isPlaying ?? false, live: widget.isLive),
+                      _Vinyl(spinning: _c?.value.isPlaying ?? false, live: widget.isLive, image: widget.image),
                       const SizedBox(height: 24),
                       Text(
                         widget.title,
@@ -120,7 +122,8 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
 
 /// Disque vinyle aux couleurs de l'application : tourne pendant la lecture.
 class _Vinyl extends StatefulWidget {
-  const _Vinyl({required this.spinning, required this.live});
+  const _Vinyl({required this.spinning, required this.live, this.image});
+  final String? image;
   final bool spinning;
   final bool live;
 
@@ -175,8 +178,15 @@ class _VinylState extends State<_Vinyl> with SingleTickerProviderStateMixin {
           width: 92,
           height: 92,
           decoration: const BoxDecoration(shape: BoxShape.circle, color: kRed),
-          child: Icon(widget.live ? Icons.radio : Icons.podcasts,
-              size: 46, color: Colors.white),
+          clipBehavior: Clip.antiAlias,
+          child: widget.image == null
+              ? Icon(widget.live ? Icons.radio : Icons.podcasts, size: 46, color: Colors.white)
+              : Image.network(widget.image!,
+                  width: 92,
+                  height: 92,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.music_note, size: 46, color: Colors.white)),
         ),
       ),
     );

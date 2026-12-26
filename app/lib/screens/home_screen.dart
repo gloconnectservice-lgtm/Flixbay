@@ -1,3 +1,4 @@
+import 'ads.dart';
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -189,7 +190,7 @@ class HomeScreen extends ConsumerWidget {
             }
 
             return ListView(padding: EdgeInsets.zero, children: [
-              if (banner.isNotEmpty) _Banner(banner),
+              if (banner.isNotEmpty) AdSlot(child: _Banner(banner)),
               const SocialRow(),
               if (warn)
                 Container(

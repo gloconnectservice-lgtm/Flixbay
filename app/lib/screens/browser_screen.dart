@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../core/config.dart';
 import '../core/downloads.dart';
 import '../core/theme.dart';
@@ -81,7 +81,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kRed))
           : GridView.count(
-              crossAxisCount: 3,
+              crossAxisCount: 4,
               padding: const EdgeInsets.all(16),
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
@@ -94,9 +94,15 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         ? () => _call(() => _dio.delete('/api/admin/browser/${l['id']}', options: _auth))
                         : null,
                     child: Column(children: [
-                      Expanded(
+                      Container(
+                        width: 56,
+                        height: 56,
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                            color: Colors.white, borderRadius: BorderRadius.circular(14)),
                         child: Image.network(l['logo'] ?? '',
-                            errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 48, color: kRed)),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 32, color: kRed)),
                       ),
                       const SizedBox(height: 6),
                       Text(l['name'], maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -124,27 +130,35 @@ class _SitePageState extends ConsumerState<_SitePage> {
   bool _download(String url) {
     final uri = Uri.tryParse(url);
     if (uri == null || !_file.hasMatch(uri.path)) return false;
-    final name = uri.pathSegments.last.replaceAll(RegExp(r'[^\w.\-]'), '_');
+    _save(url, uri.pathSegments.last);
+    return true;
+  }
+
+  void _save(String url, String? suggested) {
+    if (!url.startsWith('https://')) return;
+    final name = (suggested ?? 'fichier').replaceAll(RegExp(r'[^\w.\-]'), '_');
     final stamp = DateTime.now().millisecondsSinceEpoch;
     ref.read(downloadsProvider.notifier).start(DownloadItem(
         id: 'web_$stamp', title: name, url: url, fileName: '${stamp}_$name'));
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Ajouté aux téléchargements')));
-    return true;
   }
-
-  late final WebViewController _web = WebViewController()
-    ..setJavaScriptMode(JavaScriptMode.unrestricted)
-    ..setNavigationDelegate(NavigationDelegate(
-      onNavigationRequest: (r) => r.url.startsWith('https://') && !_download(r.url)
-          ? NavigationDecision.navigate
-          : NavigationDecision.prevent,
-    ))
-    ..loadRequest(Uri.parse(widget.url));
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(widget.name)),
-        body: WebViewWidget(controller: _web),
+        body: InAppWebView(
+          initialUrlRequest: URLRequest(url: WebUri(widget.url)),
+          initialSettings: InAppWebViewSettings(
+              useOnDownloadStart: true, useShouldOverrideUrlLoading: true),
+          shouldOverrideUrlLoading: (_, action) async {
+            final url = action.request.url.toString();
+            return url.startsWith('https://') && !_download(url)
+                ? NavigationActionPolicy.ALLOW
+                : NavigationActionPolicy.CANCEL;
+          },
+          onDownloadStartRequest: (_, r) =>
+              _save(r.url.toString(), r.suggestedFilename),
+        ),
       );
 }

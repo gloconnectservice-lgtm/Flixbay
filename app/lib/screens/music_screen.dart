@@ -109,6 +109,7 @@ class _MusicScreenState extends State<MusicScreen> {
   void _play(_Track t) => context.push('/audio', extra: {
         'title': t.title,
         'url': t.audio,
+        'image': t.image,
         'subtitle': '${t.artist} · ${t.license}',
       });
 

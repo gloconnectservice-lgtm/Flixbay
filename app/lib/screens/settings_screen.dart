@@ -1,3 +1,5 @@
+import 'ads.dart';
+import 'dead_tv.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +21,20 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Réglages')),
       body: _Punchy(children: [
+        if (ref.watch(sessionProvider)?.isAdmin ?? false)
+          ListTile(
+            leading: const Icon(Icons.tv_off_outlined),
+            title: const Text('Chaînes désactivées'),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const DeadTvScreen())),
+          ),
+        if (ref.watch(sessionProvider)?.isAdmin ?? false)
+          ListTile(
+            leading: const Icon(Icons.campaign_outlined),
+            title: const Text('Publicités'),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const AdminAdsScreen())),
+          ),
         ListTile(
           leading: const Icon(Icons.account_circle_outlined),
           title: Text(ref.watch(sessionProvider)?.email ?? 'Se connecter'),

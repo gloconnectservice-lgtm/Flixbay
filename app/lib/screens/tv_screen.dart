@@ -16,7 +16,15 @@ class TvScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Télévision')),
+        appBar: AppBar(title: const Text('Télévision'), actions: [
+          Consumer(
+            builder: (_, ref, __) => IconButton(
+              tooltip: 'Actualiser les chaînes',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => ref.invalidate(tvProvider),
+            ),
+          ),
+        ]),
         body: const AccessGate(type: ContentType.tv, child: _TvBody()),
       );
 }
