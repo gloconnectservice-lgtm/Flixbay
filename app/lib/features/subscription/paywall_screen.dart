@@ -175,7 +175,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     );
 
     widget.onSubscriptionSuccess?.call();
-    Navigator.of(context).pop(true);
+    if (Navigator.of(context).canPop()) Navigator.of(context).pop(true);
   }
 
   @override
