@@ -19,9 +19,9 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/youtube_screen.dart';
 import 'screens/audio_player_screen.dart';
+import 'screens/browser_screen.dart';
 import 'screens/radio_screen.dart';
 import 'screens/tv_screen.dart';
-import 'screens/adult_screen.dart';
 import 'screens/series_screen.dart';
 import 'screens/podcasts_screen.dart';
 import 'screens/comics_hub_screen.dart';
@@ -65,7 +65,6 @@ final _router = GoRouter(routes: [
           url: state.uri.queryParameters['u'] ?? '')),
   GoRoute(path: '/tv', builder: (_, __) => const TvScreen()),
   GoRoute(path: '/series', builder: (_, __) => const SeriesScreen()),
-  GoRoute(path: '/adult', builder: (_, __) => const AdultScreen()),
   GoRoute(path: '/podcasts', builder: (_, __) => const PodcastsScreen()),
   GoRoute(path: '/comics', builder: (_, __) => const ComicsHubScreen()),
   GoRoute(
@@ -84,6 +83,7 @@ final _router = GoRouter(routes: [
       );
     },
   ),
+  GoRoute(path: '/browser', builder: (_, __) => const BrowserScreen()),
   GoRoute(
     path: '/audio',
     builder: (_, state) {
