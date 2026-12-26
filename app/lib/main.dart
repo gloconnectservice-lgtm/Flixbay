@@ -5,6 +5,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'core/theme.dart';
 import 'features/subscription/paywall_screen.dart';
 import 'features/subscription/subscription_models.dart';
+import 'core/audio_hub.dart';
 import 'screens/account_screen.dart';
 import 'screens/admin_screen.dart';
 import 'screens/admin_engine_screen.dart';
@@ -126,6 +127,10 @@ class MoviebayApp extends StatelessWidget {
         theme: buildTheme(),
         themeMode: ThemeMode.dark,
         routerConfig: _router,
+        builder: (_, child) => Column(children: [
+          Expanded(child: child!),
+          const MiniPlayer(),
+        ]),
       );
 }
 
