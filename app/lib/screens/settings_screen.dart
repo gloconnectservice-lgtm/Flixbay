@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/config.dart';
+import '../core/theme.dart';
 import '../providers/session.dart';
 import '../providers/settings.dart';
 
@@ -17,7 +18,7 @@ class SettingsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Réglages')),
-      body: ListView(children: [
+      body: _Punchy(children: [
         ListTile(
           leading: const Icon(Icons.account_circle_outlined),
           title: Text(ref.watch(sessionProvider)?.email ?? 'Se connecter'),
@@ -87,4 +88,44 @@ class SettingsScreen extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// Présentation en cartes avec bannière.
+class _Punchy extends StatelessWidget {
+  const _Punchy({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ListTileTheme(
+        data: const ListTileThemeData(iconColor: kRed),
+        child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+          Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(colors: [kRed, Color(0xFF3A0050)]),
+            ),
+            child: const Row(children: [
+              Icon(Icons.tune, size: 42, color: Colors.white),
+              SizedBox(width: 16),
+              Expanded(
+                child: Text('Votre application,\nà votre façon',
+                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+              ),
+            ]),
+          ),
+          for (final w in children)
+            if (w is! Divider)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                child: Material(
+                  color: kSurface,
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(18),
+                  child: w,
+                ),
+              ),
+        ]),
+      );
 }

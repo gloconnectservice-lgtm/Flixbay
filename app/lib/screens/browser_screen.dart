@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../core/config.dart';
+import '../core/downloads.dart';
 import '../core/theme.dart';
 import '../providers/session.dart';
 
@@ -107,20 +108,35 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   }
 }
 
-class _SitePage extends StatefulWidget {
+class _SitePage extends ConsumerStatefulWidget {
   const _SitePage(this.name, this.url);
   final String name;
   final String url;
 
   @override
-  State<_SitePage> createState() => _SitePageState();
+  ConsumerState<_SitePage> createState() => _SitePageState();
 }
 
-class _SitePageState extends State<_SitePage> {
+class _SitePageState extends ConsumerState<_SitePage> {
+  static final _file = RegExp(r'\.(mp4|mkv|mov|webm|3gp|mp3|m4a|aac|ogg|wav|jpg|jpeg|png|pdf|zip|apk)$',
+      caseSensitive: false);
+
+  bool _download(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !_file.hasMatch(uri.path)) return false;
+    final name = uri.pathSegments.last.replaceAll(RegExp(r'[^\w.\-]'), '_');
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    ref.read(downloadsProvider.notifier).start(DownloadItem(
+        id: 'web_$stamp', title: name, url: url, fileName: '${stamp}_$name'));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Ajouté aux téléchargements')));
+    return true;
+  }
+
   late final WebViewController _web = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
     ..setNavigationDelegate(NavigationDelegate(
-      onNavigationRequest: (r) => r.url.startsWith('https://')
+      onNavigationRequest: (r) => r.url.startsWith('https://') && !_download(r.url)
           ? NavigationDecision.navigate
           : NavigationDecision.prevent,
     ))

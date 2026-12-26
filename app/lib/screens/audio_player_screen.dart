@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import '../core/audio_hub.dart';
 import '../core/theme.dart';
 
 /// Lecteur audio / live (radio, podcast).
@@ -24,39 +25,32 @@ class AudioPlayerScreen extends StatefulWidget {
 }
 
 class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
-  VideoPlayerController? _c;
   String? _error;
-  bool _ready = false;
+  VideoPlayerController? get _c => AudioHub.instance.controller;
+  bool get _ready => _c != null;
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
-    _init();
-  }
-
-  Future<void> _init() async {
-    try {
-      final c = VideoPlayerController.networkUrl(Uri.parse(widget.url));
-      await c.initialize();
-      await c.setLooping(widget.isLive);
-      await c.play();
-      if (!mounted) return;
-      setState(() {
-        _c = c;
-        _ready = true;
-      });
-      c.addListener(() {
-        if (mounted) setState(() {});
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = 'Lecture impossible. Vérifiez le flux ou le réseau.');
-    }
+    AudioHub.instance.addListener(_refresh);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await AudioHub.instance.play(widget.url, widget.title, widget.isLive);
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'Lecture impossible. Vérifiez le flux ou le réseau.');
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
-    _c?.dispose();
+    AudioHub.instance.removeListener(_refresh);
     super.dispose();
   }
 

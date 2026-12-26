@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/downloads.dart';
@@ -136,6 +137,26 @@ class DownloadsView extends ConsumerWidget {
                           'source': path,
                           'local': true,
                         });
+                      },
+                    ),
+                  if (RegExp(r'\.(mp4|mkv|mov|webm|3gp|jpg|jpeg|png)$', caseSensitive: false)
+                      .hasMatch(d.fileName))
+                    IconButton(
+                      tooltip: 'Save',
+                      icon: const Icon(Icons.save_alt),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        var message = 'Enregistré dans la galerie';
+                        try {
+                          final path = await n.localPath(d);
+                          await Gal.requestAccess();
+                          RegExp(r'\.(jpg|jpeg|png)$', caseSensitive: false).hasMatch(d.fileName)
+                              ? await Gal.putImage(path)
+                              : await Gal.putVideo(path);
+                        } catch (_) {
+                          message = 'Enregistrement impossible';
+                        }
+                        messenger.showSnackBar(SnackBar(content: Text(message)));
                       },
                     ),
                   IconButton(
