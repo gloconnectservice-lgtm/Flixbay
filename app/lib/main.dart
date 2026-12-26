@@ -143,6 +143,7 @@ class _ShellState extends State<Shell> {
     FreeScreen(),
     LibraryScreen(),
     SettingsScreen(),
+    PaywallScreen(),
   ];
 
   @override
@@ -157,6 +158,7 @@ class _ShellState extends State<Shell> {
             NavigationDestination(icon: Icon(Icons.cloud_download_outlined), label: 'Gratuits'),
             NavigationDestination(icon: Icon(Icons.video_library_outlined), label: 'Ma liste'),
             NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'),
+            NavigationDestination(icon: Icon(Icons.workspace_premium_outlined), label: 'Premium'),
           ],
         ),
       );
