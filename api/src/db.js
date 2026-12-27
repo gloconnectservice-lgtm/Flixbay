@@ -6,7 +6,11 @@ let sources;
 let settings;
 
 export async function initDb() {
-  const client = new MongoClient(process.env.MONGODB_URI);
+  const client = new MongoClient(process.env.MONGODB_URI, {
+    // Contrôle de la liaison une fois par minute pour économiser le trafic
+    serverMonitoringMode: 'poll',
+    heartbeatFrequencyMS: 60000
+  });
   await client.connect();
   const db = client.db();
   cache = db.collection('cache');
