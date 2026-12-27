@@ -1,3 +1,4 @@
+import '../features/subscription/access.dart' show previewFreeProvider;
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -8,7 +9,12 @@ import 'settings.dart';
 
 final apiProvider = Provider<ApiClient>((ref) {
   final eco = ref.watch(settingsProvider.select((s) => s.eco));
-  return ApiClient(eco, (b) => ref.read(usageProvider.notifier).add(b));
+  return ApiClient(
+    eco,
+    (b) => ref.read(usageProvider.notifier).add(b),
+    tokenOf: () => ref.read(sessionProvider)?.token,
+    previewFree: () => ref.read(previewFreeProvider),
+  );
 });
 
 // Accueil : réseau d'abord, sinon dernière copie locale (fonctionne hors ligne)
