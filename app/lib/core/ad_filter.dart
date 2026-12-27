@@ -41,8 +41,11 @@ String siteRoot(String host) {
 /// Bloque au niveau du réseau toute requête vers une régie publicitaire.
 List<ContentBlocker> adContentBlockers() => [
       ContentBlocker(
+        // Seulement les adresses dont le nom de domaine est celui d'une régie (pas un simple mot dans le chemin)
         trigger: ContentBlockerTrigger(
-          urlFilter: '.*(' + kAdHosts.map(RegExp.escape).join('|') + ').*',
+          urlFilter: r'^https?://([^/:]+\.)?(' +
+              kAdHosts.map(RegExp.escape).join('|') +
+              r')([:/?#].*)?$',
         ),
         action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
       ),
@@ -83,11 +86,14 @@ const _js = r'''
         if (z < 900) continue;
         var r = e.getBoundingClientRect();
         var big = r.width >= vw * 0.8 && r.height >= vh * 0.6;
-        var txt = (e.innerText || '').slice(0, 400);
-        var empty = txt.trim().length < 3 && e.querySelectorAll('video,audio,canvas').length === 0;
-        if ((big && (empty || e.tagName === 'A')) || (z >= 1000 && r.width > 0 && r.height > 0 && TEXT.test(txt))) {
-          e.remove(); removed = true;
-        }
+        var full = e.innerText || '';
+        // Calque publicitaire transparent : vide, sans aucun contenu à l'intérieur
+        var plain = e.children.length === 0 && full.trim().length === 0;
+        var emptyLink = e.tagName === 'A' && !e.querySelector('img,video,canvas,svg') && full.trim().length < 3;
+        // Fenêtre d'incitation : texte court seulement (jamais une page entière)
+        var promo = z >= 1000 && r.width > 0 && r.height > 0 && full.length < 300 &&
+          !e.querySelector('video,audio,canvas') && TEXT.test(full);
+        if ((big && (plain || emptyLink)) || promo) { e.remove(); removed = true; }
       }
       if (removed) {
         document.documentElement.style.overflow = 'auto';

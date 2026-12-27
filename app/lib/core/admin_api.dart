@@ -48,6 +48,28 @@ class AdminApi {
     return _list(d['sources']);
   }
 
+  /// Comptes qui semblent partagés : trop d'adresses IP, ou un appareil en trop refusé.
+  Future<List<Map<String, dynamic>>> suspects() async {
+    final d = _ok(await _dio.get('/api/admin/users/suspects', options: _o));
+    return _list(d['suspects']);
+  }
+
+  /// Remet à zéro les appareils et l'alerte d'un compte.
+  Future<void> resetDevices(String email) async {
+    _ok(await _dio.post('/api/admin/users/devices/reset', data: {'email': email}, options: _o));
+  }
+
+  /// Accorde, prolonge ou retire (plan « free ») l'abonnement d'un compte.
+  Future<void> grantPlan(String email, String plan, int days) async {
+    _ok(await _dio.post('/api/admin/users/plan', data: {'email': email, 'plan': plan, 'days': days}, options: _o));
+  }
+
+  /// Trafic réseau de l'analyse des chaînes (YouTube, TV, radios) ce mois-ci.
+  Future<Map<String, dynamic>> traffic() async {
+    final d = _ok(await _dio.get('/api/admin/traffic', options: _o));
+    return Map<String, dynamic>.from(d as Map);
+  }
+
   Future<void> create(Map<String, dynamic> body) async {
     _ok(await _dio.post('/api/admin/sources', data: body, options: _o));
   }

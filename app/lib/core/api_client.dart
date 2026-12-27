@@ -1,3 +1,4 @@
+import 'device_id.dart';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import '../models/mix.dart';
@@ -5,7 +6,7 @@ import '../models/title.dart';
 import 'config.dart';
 
 class ApiClient {
-  ApiClient(this.eco, this.onBytes)
+  ApiClient(this.eco, this.onBytes, {this.tokenOf, this.previewFree})
       : _dio = Dio(BaseOptions(
           baseUrl: apiBaseUrl,
           connectTimeout: const Duration(seconds: 15),
@@ -17,9 +18,29 @@ class ApiClient {
   final void Function(int bytes) onBytes; // compteur de data
   final Dio _dio;
 
+  /// Jeton de connexion : le serveur en déduit l'abonnement du compte.
+  final String? Function()? tokenOf;
+
+  /// Aperçu administrateur « comme un utilisateur gratuit » (le serveur ne l'accepte que pour l'admin).
+  final bool Function()? previewFree;
+
+  Map<String, String> _headers() {
+    final t = tokenOf?.call();
+    String? device;
+    try {
+      device = appDeviceId();
+    } catch (_) {}
+    return {
+      if (t != null && t.isNotEmpty) 'Authorization': 'Bearer $t',
+      if (device != null) 'X-Device-Id': device,
+      if (previewFree?.call() == true) 'X-Preview-Plan': 'free',
+    };
+  }
+
   Future<dynamic> _get(String path, [Map<String, dynamic>? q]) async {
     final res = await _dio.get<String>(path,
-        queryParameters: {...?q, if (eco) 'eco': '1'});
+        queryParameters: {...?q, if (eco) 'eco': '1'},
+        options: Options(headers: _headers()));
     final len = int.tryParse(res.headers.value('content-length') ?? '') ??
         (res.data?.length ?? 0);
     onBytes(len);
@@ -61,6 +82,48 @@ class ApiClient {
   Future<List<SearchHit>> browse(String kind, [String q = '']) async {
     final j = await _get('/api/browse', {'kind': kind, if (q.isNotEmpty) 'q': q});
     return (j['hits'] as List).map((e) => SearchHit.fromJson(e)).toList();
+  }
+
+  /// Abonnement enregistré sur le serveur pour le compte connecté (null : hors ligne ou non connecté).
+  Future<Map<String, dynamic>?> mySubscription() async {
+    try {
+      final j = await _get('/api/me/subscription');
+      return Map<String, dynamic>.from(j as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Demande au serveur d'enregistrer l'abonnement payé. Renvoie les données, ou le message d'erreur.
+  Future<({Map<String, dynamic>? data, String? error})> activateSubscription(String plan, String? transactionId) async {
+    try {
+      final res = await _dio.post<String>('/api/me/subscription/activate',
+          data: jsonEncode({'plan': plan, 'transactionId': transactionId}),
+          options: Options(headers: _headers(), contentType: 'application/json'));
+      return (data: Map<String, dynamic>.from(jsonDecode(res.data!) as Map), error: null);
+    } on DioException catch (e) {
+      var msg = 'Connexion impossible. Réessayez.';
+      try {
+        final j = jsonDecode(e.response?.data as String) as Map;
+        msg = '${j['error'] ?? msg}';
+      } catch (_) {}
+      return (data: null, error: msg);
+    }
+  }
+
+  /// « Utiliser cet appareil » : ne garde que cet appareil sur le compte. Renvoie un message d'erreur, ou null si c'est fait.
+  Future<String?> resetDevices() async {
+    try {
+      await _dio.post<String>('/api/me/devices/reset', options: Options(headers: _headers()));
+      return null;
+    } on DioException catch (e) {
+      try {
+        final j = jsonDecode(e.response?.data as String) as Map;
+        return '${j['error'] ?? 'Action impossible.'}';
+      } catch (_) {
+        return 'Connexion impossible. Réessayez.';
+      }
+    }
   }
 
   Future<List<SearchHit>> searchAll(String q) async {
