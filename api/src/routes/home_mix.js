@@ -1,3 +1,4 @@
+import { planOfRequest, allows } from '../entitlements.js';
 import * as tmdb from '../services/tmdb.js';
 import { getSources, cached } from '../db.js';
 import { CONNECTORS } from '../sources/connectors.js';
@@ -116,7 +117,8 @@ async function buildMix(eco) {
   warmYoutube();
   warmPeertube();
   const [tm, yt, mu, ra, tv, pt] = await Promise.allSettled([
-    withTimeout(tmdb.bannerOf('/trending/all/day', eco), 8000),
+    // Mémorisé 3 h : avant, TMDB était rappelé à chaque reconstruction de l'accueil
+    withTimeout(cached(`tmdbbanner:${eco}`, 3 * 3600, () => tmdb.bannerOf('/trending/all/day', eco)), 8000),
     peekYoutube(),
     withTimeout(musicHits(), 9000),
     withTimeout(liveHits('radio', 'radio'), 10000),
@@ -192,6 +194,10 @@ export default async function homeMix(app) {
   // /api/home/mix   (?refresh=1 force le rechargement)
   app.get('/api/home/mix', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
-    return getMix(req.query.eco === '1', req.query.refresh === '1');
+    const data = await getMix(req.query.eco === '1', req.query.refresh === '1');
+    // Les liens de lecture des radios (Standard) et chaînes TV (Premium) ne sont donnés qu'aux comptes qui y ont droit
+    const plan = await planOfRequest(req);
+    const strip = (items, need) => (allows(plan, need) ? items : items.map((i) => ({ ...i, ref: null })));
+    return { ...data, radio: strip(data.radio || [], 'standard'), tv: strip(data.tv || [], 'premium') };
   });
 }

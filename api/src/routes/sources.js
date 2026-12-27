@@ -5,6 +5,8 @@ import { CONNECTORS, typeInfo } from '../sources/connectors.js';
 import { assertPublicHttps, httpError, withTimeout } from '../sources/safe.js';
 import { searchAll, browseKind } from '../sources/search.js';
 import { publicConfig, normalizeConfig, probe } from '../sources/custom_api.js';
+import { trafficStatus } from '../traffic.js';
+import { planOfRequest, lockHit, needOfKind, allows } from '../entitlements.js';
 
 const view = (d) => ({
   id: String(d._id),
@@ -49,7 +51,10 @@ export default async function sources(app) {
   }, async (req) => {
     const q = req.query.q.trim().toLowerCase();
     const eco = req.query.eco === '1';
-    return cached(`sall:v1:${eco}:${q}`, 300, () => searchAll(q, eco));
+    const res = await cached(`sall:v1:${eco}:${q}`, 300, () => searchAll(q, eco));
+    // Le résultat est mémorisé pour tous : le verrouillage selon l'abonnement se fait ici, pour chaque requête
+    const plan = await planOfRequest(req);
+    return { ...res, hits: (res.hits || []).map((h) => lockHit(h, plan)) };
   });
 
   // ---- Parcourir radio / TV / podcasts / BD (public) ----
@@ -64,9 +69,14 @@ export default async function sources(app) {
         }
       }
     }
-  }, async (req) => {
+  }, async (req, reply) => {
     const q = String(req.query.q || '').trim().toLowerCase();
     const kind = req.query.kind;
+    // Radio, TV, BD, webtoons, séries et section adulte : abonnement vérifié par le serveur
+    const need = needOfKind(kind);
+    if (!allows(await planOfRequest(req), need)) {
+      return reply.code(402).send({ error: 'Abonnement requis', needs: need });
+    }
     const kinds = kind === 'podcast' ? ['podcast', 'audio'] : [kind];
     // Section 18+ : jamais mise en cache, pour respecter la plage horaire à la minute près
     if (kind === 'adult') return browseKind(kinds, q);
@@ -90,6 +100,9 @@ export default async function sources(app) {
   app.get('/api/admin/sources', admin, async () => ({
     sources: (await getSources().find().sort({ createdAt: -1 }).toArray()).map(view)
   }));
+
+  // Trafic réseau de l'analyse des chaînes (YouTube, TV, radios) pour le mois en cours
+  app.get('/api/admin/traffic', admin, async () => trafficStatus());
 
   // Détection automatique : essaie l'authentification, lit la réponse et propose le schéma
   app.post('/api/admin/sources/probe', admin, async (req) => {
