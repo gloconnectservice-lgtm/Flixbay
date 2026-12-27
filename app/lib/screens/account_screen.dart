@@ -1,4 +1,6 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../core/config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme.dart';
@@ -48,6 +50,47 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     if (err == null) _pass.clear();
   }
 
+  Future<void> _security({required bool delete}) async {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(delete ? 'Supprimer définitivement ?' : 'Nouveau mot de passe'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: current, obscureText: true,
+              decoration: const InputDecoration(labelText: 'Mot de passe actuel')),
+          if (!delete)
+            TextField(controller: next, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Nouveau (8 caractères minimum)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Valider')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    var message = delete ? 'Compte supprimé' : 'Mot de passe modifié';
+    try {
+      await Dio(BaseOptions(baseUrl: apiBaseUrl)).post(
+          delete ? '/api/me/delete' : '/api/me/password',
+          data: {'current': current.text, 'password': next.text},
+          options: Options(headers: {
+            'Authorization': 'Bearer ${ref.read(sessionProvider)?.token}'
+          }));
+      if (delete) {
+        ref.read(sessionProvider.notifier).logout();
+        ref.read(favoritesProvider.notifier).clearLocal();
+      }
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      message = data is Map && data['error'] != null ? '${data['error']}' : 'Action impossible';
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -61,7 +104,64 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
+  Future<void> _forgot() async {
+    final email = TextEditingController();
+    final code = TextEditingController();
+    final pass = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+    final dio = Dio(BaseOptions(baseUrl: apiBaseUrl));
+
+    Future<bool> ask(String title, List<Widget> fields) async =>
+        await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text(title),
+            content: Column(mainAxisSize: MainAxisSize.min, children: fields),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Valider')),
+            ],
+          ),
+        ) ??
+        false;
+
+    if (!await ask('Mot de passe oublié', [
+      TextField(controller: email, keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'Votre e-mail')),
+    ])) {
+      return;
+    }
+    try {
+      await dio.post('/api/auth/forgot', data: {'email': email.text.trim()});
+      if (!mounted) return;
+      if (!await ask('Code reçu par e-mail', [
+        const Text('Vérifiez aussi les courriers indésirables.'),
+        TextField(controller: code, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Code à 6 chiffres')),
+        TextField(controller: pass, obscureText: true,
+            decoration: const InputDecoration(labelText: 'Nouveau mot de passe (8 minimum)')),
+      ])) {
+        return;
+      }
+      await dio.post('/api/auth/reset', data: {
+        'email': email.text.trim(),
+        'code': code.text.trim(),
+        'password': pass.text,
+      });
+      messenger.showSnackBar(
+          const SnackBar(content: Text('Mot de passe changé. Connectez-vous.')));
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      messenger.showSnackBar(SnackBar(
+          content: Text(data is Map && data['error'] != null ? '${data['error']}' : 'Action impossible')));
+    }
+  }
+
   List<Widget> _form() => [
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(onPressed: _forgot, child: const Text('Mot de passe oublié ?')),
+        ),
         const SizedBox(height: 8),
         Text(
           _register ? 'Créer un compte' : 'Se connecter',
@@ -146,6 +246,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             title: const Text('Gestion du catalogue'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/admin'),
+          ),
+        const SizedBox(height: 8),
+        ListTile(
+          leading: const Icon(Icons.lock_reset),
+          title: const Text('Changer mon mot de passe'),
+          onTap: () => _security(delete: false),
+        ),
+        if (!s.isAdmin)
+          ListTile(
+            leading: const Icon(Icons.delete_forever, color: kRed),
+            title: const Text('Supprimer mon compte'),
+            onTap: () => _security(delete: true),
           ),
         const SizedBox(height: 8),
         OutlinedButton.icon(

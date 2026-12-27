@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 import '../core/config.dart';
 import '../providers/session.dart';
 
@@ -42,12 +43,64 @@ class _DeadTvState extends ConsumerState<DeadTvScreen> {
         appBar: AppBar(title: Text('Chaînes désactivées (${_items.length})')),
         body: ListView.builder(
           itemCount: _items.length,
-          itemBuilder: (_, i) => SwitchListTile(
+          itemBuilder: (_, i) => ListTile(
             title: Text('${_items[i]['name']}'),
-            value: false,
-            onChanged: (_) => _call(() => _dio.post('/api/admin/dead-tv/enable',
-                data: {'url': _items[i]['url']}, options: _auth)),
+            subtitle: const Text('Touchez pour regarder'),
+            onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => _TestPage('${_items[i]['name']}', '${_items[i]['url']}'))),
+            trailing: TextButton(
+              onPressed: () => _call(() => _dio.post('/api/admin/dead-tv/enable',
+                  data: {'url': _items[i]['url']}, options: _auth)),
+              child: const Text('Réactiver'),
+            ),
           ),
+        ),
+      );
+}
+
+/// Lecture d'essai d'une chaîne désactivée.
+class _TestPage extends StatefulWidget {
+  const _TestPage(this.name, this.url);
+  final String name;
+  final String url;
+
+  @override
+  State<_TestPage> createState() => _TestPageState();
+}
+
+class _TestPageState extends State<_TestPage> {
+  late final VideoPlayerController _v = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _v.initialize().then((_) {
+      if (!mounted) return;
+      _v.play();
+      setState(() {});
+    }).catchError((_) {
+      if (mounted) setState(() => _failed = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _v.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.name)),
+        body: Center(
+          child: _failed
+              ? const Text('La chaîne ne répond pas.')
+              : _v.value.isInitialized
+                  ? AspectRatio(aspectRatio: _v.value.aspectRatio, child: VideoPlayer(_v))
+                  : const CircularProgressIndicator(),
         ),
       );
 }

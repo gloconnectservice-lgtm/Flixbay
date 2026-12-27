@@ -180,9 +180,10 @@ class _DmPlayerState extends State<_DmPlayer> {
       platform.setMediaPlaybackRequiresUserGesture(false);
     }
     final html = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<meta name="referrer" content="origin"><style>html,body{margin:0;height:100%;background:#000}'
+        '<meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body{margin:0;height:100%;background:#000}'
         'iframe{border:0;width:100%;height:100%}</style></head><body>'
-        '<iframe src="https://geo.dailymotion.com/player.html?video=${widget.id}" '
+        '<iframe src="https://www.dailymotion.com/embed/video/${widget.id}?autoplay=1&amp;sharing-enable=false&amp;ui-logo=0" '
+        'referrerpolicy="strict-origin-when-cross-origin" '
         'allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe></body></html>';
     _c.loadHtmlString(html, baseUrl: apiBaseUrl);
   }

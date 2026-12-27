@@ -1,7 +1,9 @@
+import 'dart:collection';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../core/ad_filter.dart';
 import '../core/config.dart';
 import '../core/downloads.dart';
 import '../core/theme.dart';
@@ -127,6 +129,10 @@ class _SitePageState extends ConsumerState<_SitePage> {
   static final _file = RegExp(r'\.(mp4|mkv|mov|webm|3gp|mp3|m4a|aac|ogg|wav|jpg|jpeg|png|pdf|zip|apk)$',
       caseSensitive: false);
 
+  // Domaine du site ajouté ; une fois la page chargée, on y reste (pas de redirection publicitaire)
+  late final String _root = siteRoot(Uri.tryParse(widget.url)?.host ?? '');
+  bool _ready = false;
+
   bool _download(String url) {
     final uri = Uri.tryParse(url);
     if (uri == null || !_file.hasMatch(uri.path)) return false;
@@ -150,12 +156,36 @@ class _SitePageState extends ConsumerState<_SitePage> {
         body: InAppWebView(
           initialUrlRequest: URLRequest(url: WebUri(widget.url)),
           initialSettings: InAppWebViewSettings(
-              useOnDownloadStart: true, useShouldOverrideUrlLoading: true),
+            useOnDownloadStart: true,
+            useShouldOverrideUrlLoading: true,
+            javaScriptCanOpenWindowsAutomatically: false,
+            supportMultipleWindows: false,
+            contentBlockers: adContentBlockers(),
+          ),
+          initialUserScripts: UnmodifiableListView<UserScript>([
+            UserScript(
+              source: adBlockScript(),
+              injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+            ),
+          ]),
+          // Aucune nouvelle fenêtre (pop-up) : elles sont toutes refusées
+          onCreateWindow: (_, __) async => false,
+          onLoadStop: (_, __) {
+            _ready = true;
+          },
           shouldOverrideUrlLoading: (_, action) async {
             final url = action.request.url.toString();
-            return url.startsWith('https://') && !_download(url)
-                ? NavigationActionPolicy.ALLOW
-                : NavigationActionPolicy.CANCEL;
+            final uri = Uri.tryParse(url);
+            if (uri == null) return NavigationActionPolicy.CANCEL;
+            if (url == 'about:blank') return NavigationActionPolicy.ALLOW;
+            if (uri.scheme != 'https') return NavigationActionPolicy.CANCEL;
+            if (_download(url)) return NavigationActionPolicy.CANCEL;
+            if (isAdHost(uri.host)) return NavigationActionPolicy.CANCEL;
+            // Après le chargement : un autre domaine n'est suivi que si l'utilisateur a touché un lien
+            if (_ready && siteRoot(uri.host) != _root && action.hasGesture != true) {
+              return NavigationActionPolicy.CANCEL;
+            }
+            return NavigationActionPolicy.ALLOW;
           },
           onDownloadStartRequest: (_, r) =>
               _save(r.url.toString(), r.suggestedFilename),

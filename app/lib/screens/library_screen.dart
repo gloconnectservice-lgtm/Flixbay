@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -132,6 +134,19 @@ class DownloadsView extends ConsumerWidget {
                           });
                           return;
                         }
+                        // Musique ou podcast téléchargé : même lecteur que celui des flux en ligne
+                        // (disque qui tourne, mini-lecteur, lecture en arrière-plan)
+                        if (RegExp(r'\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|wma)$', caseSensitive: false)
+                            .hasMatch(d.fileName)) {
+                          context.push('/audio', extra: {
+                            'title': d.title,
+                            'url': path,
+                            'isLive': false,
+                            'subtitle': 'Téléchargé',
+                            'image': d.poster,
+                          });
+                          return;
+                        }
                         context.push('/player', extra: {
                           'title': d.title,
                           'source': path,
@@ -139,7 +154,7 @@ class DownloadsView extends ConsumerWidget {
                         });
                       },
                     ),
-                  if (RegExp(r'\.(mp4|mkv|mov|webm|3gp|jpg|jpeg|png)$', caseSensitive: false)
+                  if (RegExp(r'\.(mp4|mkv|mov|webm|3gp|jpg|jpeg|png|mp3|m4a|aac|ogg|oga|opus|wav|flac)$', caseSensitive: false)
                       .hasMatch(d.fileName))
                     IconButton(
                       tooltip: 'Save',
@@ -149,6 +164,14 @@ class DownloadsView extends ConsumerWidget {
                         var message = 'Enregistré dans la galerie';
                         try {
                           final path = await n.localPath(d);
+                          // Audio : copié dans le dossier Music du téléphone
+                          if (RegExp(r'\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$', caseSensitive: false)
+                              .hasMatch(d.fileName)) {
+                            await File(path).copy('/storage/emulated/0/Music/${d.fileName}');
+                            messenger.showSnackBar(const SnackBar(
+                                content: Text('Enregistré dans le dossier Music')));
+                            return;
+                          }
                           await Gal.requestAccess();
                           RegExp(r'\.(jpg|jpeg|png)$', caseSensitive: false).hasMatch(d.fileName)
                               ? await Gal.putImage(path)
