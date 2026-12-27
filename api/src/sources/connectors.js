@@ -8,6 +8,7 @@ import { youtubeScraper } from './youtube_scraper.js';
 import { peertube } from './peertube.js';
 import { dailymotion } from './dailymotion.js';
 import { customApi } from './custom_api.js';
+import { guard, spend } from '../traffic.js';
 
 // Chaque connecteur a la même forme :
 //   meta     : description pour le formulaire d'administration
@@ -252,7 +253,13 @@ const radio = {
     u.searchParams.set('hidebroken', 'true');
     u.searchParams.set('order', 'clickcount');
     u.searchParams.set('reverse', 'true');
-    const list = await getJson(u);
+    // Mémorisé 12 h : avant, chaque accueil relançait 4 recherches de radios sans aucun cache.
+    const list = await cached(`rb:${u.search}`, 12 * 3600, async () => {
+      await guard('radios');
+      const j = await getJson(u);
+      spend('radio', JSON.stringify(j).length);
+      return j;
+    });
     return arr(list)
       .filter((s) => isHttps(s.url_resolved))
       .slice(0, 15)
@@ -383,19 +390,26 @@ export function parseYoutubeFeed(xml) {
     }))
     .filter((i) => i.id && i.title);
 }
+// Chaque chaîne n'est relue qu'une fois toutes les 6 h (avant : 30 min). Le fil d'accueil, lui, est
+// recomposé plus souvent à partir de ces mémoires, sans aucun téléchargement.
+const YT_CHANNEL_TTL = 6 * 3600;
 // Dernières vidéos d'une chaîne (API officielle si YOUTUBE_API_KEY, sinon flux public).
 // Si l'API échoue (clé invalide, quota, 403), on retombe sur le flux public. Mémorisées 30 minutes.
 export async function ytLatest(channelId) {
   const key = process.env.YOUTUBE_API_KEY;
-  return cached(`yt:${channelId}`, 1800, async () => {
+  return cached(`yt:${channelId}`, YT_CHANNEL_TTL, async () => {
+    await guard('chaînes YouTube');
     if (key) {
       try {
         const u = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
         u.searchParams.set('part', 'snippet');
         u.searchParams.set('playlistId', `UU${channelId.slice(2)}`);
-        u.searchParams.set('maxResults', '50');
+        u.searchParams.set('maxResults', '15'); // avant : 50 (inutile, l'accueil n'en garde que 8)
+        // Ne demander que les champs utilisés : réponse environ 10 fois plus légère
+        u.searchParams.set('fields', 'items(snippet(title,publishedAt,resourceId/videoId,thumbnails/medium/url))');
         u.searchParams.set('key', key);
         const j = await getJson(u);
+        spend('youtube', JSON.stringify(j).length);
         const items = arr(j.items)
           .map((i) => ({
             id: i.snippet?.resourceId?.videoId,
@@ -410,6 +424,7 @@ export async function ytLatest(channelId) {
       }
     }
     const xml = await safeFetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { maxBytes: 2_000_000 });
+    spend('youtube', xml.length);
     return parseYoutubeFeed(xml);
   });
 }
@@ -554,10 +569,25 @@ const withHeaders = (c) => {
 const qualityOf = (n) => Number((String(n).match(/\((\d{3,4})p\)/i) || [])[1]) || 0;
 const baseName = (n) => String(n).replace(/\s*\(\d{3,4}p\)/gi, '').replace(/\s*\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
 
+// Playlists M3U : relues au plus 1 fois par jour (24 h en base) et gardées 1 h en mémoire, pour ne pas
+// relire une grosse liste dans MongoDB à chaque accueil. Chaque téléchargement compte dans le budget mensuel.
+const PLAYLIST_TTL = 24 * 3600;
+const memPlaylists = new Map();
+async function playlistList(url) {
+  const m = memPlaylists.get(url);
+  if (m && m.until > Date.now()) return m.list;
+  const list = await cached(`m3u:${url}`, PLAYLIST_TTL, async () => {
+    await guard('playlists TV');
+    const raw = await safeFetchText(url, { maxBytes: 8_000_000 });
+    spend('tv', raw.length);
+    return parseM3u(raw).slice(0, 3000);
+  });
+  memPlaylists.set(url, { list, until: Date.now() + 3600_000 });
+  return list;
+}
+
 async function playlistHits(source, q, kind) {
-  const list = await cached(`m3u:${source.value}`, 3600, async () =>
-    parseM3u(await safeFetchText(source.value, { maxBytes: 8_000_000 })).slice(0, 3000)
-  );
+  const list = await playlistList(source.value);
   // 1) on écarte les chaînes bloquées géographiquement (elles ne se lisent pas hors de leur pays)
   // 2) une même chaîne existe souvent en plusieurs qualités : on garde la meilleure jusqu'à 720p,
   //    car les flux 1080p font planter le décodeur de nombreux téléphones (erreur MediaCodec).
