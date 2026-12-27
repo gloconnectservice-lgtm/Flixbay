@@ -6,10 +6,14 @@ import 'subscription_guard.dart';
 import 'subscription_models.dart';
 import 'subscription_riverpod.dart';
 
+/// Aperçu administrateur : quand il est actif, l'admin est traité comme un compte gratuit,
+/// dans l'appli (ci-dessous) et sur le serveur (en-tête X-Preview-Plan). Remis à zéro à chaque démarrage.
+final previewFreeProvider = StateProvider<bool>((ref) => false);
+
 /// Droit d'accès, réactif (l'écran se met à jour après un paiement).
 /// L'administrateur a accès à tout, pour pouvoir tester les sections.
 bool canAccessContent(WidgetRef ref, ContentType type) {
-  if (ref.watch(sessionProvider)?.isAdmin == true) return true;
+  if (ref.watch(sessionProvider)?.isAdmin == true && !ref.watch(previewFreeProvider)) return true;
   ref.watch(subscriptionProvider);
   return ref.read(subscriptionServiceProvider).canAccess(type);
 }
@@ -17,7 +21,7 @@ bool canAccessContent(WidgetRef ref, ContentType type) {
 /// À appeler avant d'ouvrir un contenu protégé. Renvoie true si l'accès est
 /// accordé ; sinon explique pourquoi et propose l'écran d'abonnement.
 Future<bool> ensureAccess(BuildContext context, WidgetRef ref, ContentType type) async {
-  if (ref.read(sessionProvider)?.isAdmin == true) return true;
+  if (ref.read(sessionProvider)?.isAdmin == true && !ref.read(previewFreeProvider)) return true;
   final service = ref.read(subscriptionServiceProvider);
   if (service.canAccess(type)) return true;
   if (!context.mounted) return false;

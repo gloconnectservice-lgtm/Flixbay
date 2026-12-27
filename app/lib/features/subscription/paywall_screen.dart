@@ -5,6 +5,7 @@
 /// + sélection de l'opérateur Mobile Money.
 /// ============================================================
 
+import '../../providers/data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'subscription_riverpod.dart';
@@ -147,10 +148,23 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     }
   }
 
-  void _onPaymentSuccess(PaymentResult result) {
+  Future<void> _onPaymentSuccess(PaymentResult result) async {
     final plan = result.plan ?? _selectedPlan!;
+    // Le serveur enregistre l'abonnement sur le compte : c'est lui qui fait foi, pas l'appareil
+    final r = await ref.read(apiProvider).activateSubscription(
+          plan == SubscriptionPlan.premium ? 'premium' : 'standard',
+          result.transactionId,
+        );
+    if (!mounted) return;
+    if (r.data == null) {
+      setState(() {
+        _errorMessage = r.error ?? 'Abonnement non enregistré. Réessayez.';
+        _isProcessing = false;
+      });
+      return;
+    }
     final now = DateTime.now();
-    final end = now.add(const Duration(days: 30));
+    final end = DateTime.tryParse('${r.data!['endsAt']}')?.toLocal() ?? now.add(const Duration(days: 30));
 
     ref.read(subscriptionProvider.notifier).activateSubscription(
       SubscriptionInfo(

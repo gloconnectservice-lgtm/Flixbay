@@ -6,6 +6,8 @@
 ///   (ou riverpod: ^2.5.1 + flutter_riverpod)
 /// ============================================================
 
+import '../../providers/data.dart';
+import '../../providers/session.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -89,6 +91,22 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     state = state.copyWith(info: info, isLoading: false, error: null);
   }
 
+  /// Aligne l'abonnement local sur celui enregistré par le serveur sur le compte.
+  void applyServer(Map<String, dynamic> j) {
+    final plan = '${j['plan']}';
+    final end = DateTime.tryParse('${j['endsAt']}')?.toLocal();
+    if (plan == 'free' || end == null || !end.isAfter(DateTime.now())) {
+      resetToFree();
+      return;
+    }
+    activateSubscription(SubscriptionInfo(
+      plan: plan == 'premium' ? SubscriptionPlan.premium : SubscriptionPlan.standard,
+      startDate: DateTime.now(),
+      endDate: end,
+      isActive: true,
+    ));
+  }
+
   void resetToFree() {
     _service.resetToFree();
     Hive.box('app').delete('subscription');
@@ -135,6 +153,28 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     return result;
   }
 }
+
+/// Message affiché dans « Mon compte » quand l'abonnement est déjà utilisé sur trop d'appareils.
+final deviceLimitProvider = StateProvider<String?>((ref) => null);
+
+/// Synchronise l'abonnement avec le serveur : à l'ouverture de l'appli et à chaque connexion ou déconnexion.
+/// Déconnecté : gratuit. Hors ligne : on garde la dernière valeur connue.
+final subscriptionSyncProvider = FutureProvider<void>((ref) async {
+  final token = ref.watch(sessionProvider)?.token;
+  final notifier = ref.read(subscriptionProvider.notifier);
+  if (token == null || token.isEmpty) {
+    notifier.resetToFree();
+    return;
+  }
+  final j = await ref.read(apiProvider).mySubscription();
+  if (j == null) return;
+  notifier.applyServer(j);
+  final dev = j['devices'];
+  final max = dev is Map ? dev['max'] : 2;
+  ref.read(deviceLimitProvider.notifier).state = j['deviceBlocked'] == true
+      ? 'Cet abonnement est déjà utilisé sur $max appareils. Sur cet appareil, vous restez en compte gratuit.'
+      : null;
+});
 
 /// Provider principal à utiliser dans l'UI
 final subscriptionProvider =
