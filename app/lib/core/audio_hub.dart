@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'theme.dart';
@@ -16,8 +17,11 @@ class AudioHub extends ChangeNotifier {
     await stop();
     _url = url;
     title = name;
-    final c = VideoPlayerController.networkUrl(Uri.parse(url),
-        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true));
+    // Fichier téléchargé (chemin local) ou flux en ligne : même lecteur, même mini-lecteur, même arrière-plan
+    final opts = VideoPlayerOptions(allowBackgroundPlayback: true);
+    final c = url.startsWith('http')
+        ? VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: opts)
+        : VideoPlayerController.file(File(url), videoPlayerOptions: opts);
     try {
       await c.initialize();
       // Une autre lecture ou un arrêt a été demandé entre-temps
