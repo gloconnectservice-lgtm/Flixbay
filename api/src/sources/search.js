@@ -83,18 +83,33 @@ export async function searchAll(q, eco) {
 
 // Parcourir un type de contenu (radio, tv, podcast, comic, webtoon) sans mot-clé :
 // interroge uniquement les sources activées par l'administrateur.
+// Types de sources qui ne contiennent jamais de podcasts : inutile de les interroger (ils ralentissent tout).
+const NOT_PODCAST = new Set([
+  'live_tv', 'live_radio', 'radio', 'adult_tv', 'youtube', 'youtube_search', 'youtube_scraper',
+  'dailymotion', 'peertube', 'series_feed', 'internet_archive_comics'
+]);
+
 export async function browseKind(kinds, q = '') {
-  const sources = await getSources().find({ enabled: true }).toArray();
+  const podcast = kinds.includes('podcast');
+  const all0 = await getSources().find({ enabled: true }).toArray();
+  const sources = podcast ? all0.filter((s) => !NOT_PODCAST.has(s.type)) : all0;
   const dead = kinds.includes('tv') ? await deadUrls() : new Set();
   const jobs = sources.map((s) => {
     const c = CONNECTORS[s.type];
     if (!c) return Promise.resolve([]);
     if (s.type === 'moviebox' && !kinds.includes('audio')) return Promise.resolve([]);
-    return withTimeout(c.search(s, q), 7000).then((l) =>
+    // Podcasts : flux volumineux, premier chargement plus lent (ensuite gardé en mémoire)
+    return withTimeout(c.search(s, q), podcast ? 20000 : 7000).then((l) =>
       l.filter((h) => !dead.has(h.streamUrl)).map((h) => finalize(s, h)).filter((h) => kinds.includes(h.kind))
     );
   });
   const settled = await Promise.allSettled(jobs);
+  if (podcast) {
+    // Pour comprendre une liste vide : les sources qui échouent sont écrites dans les journaux de Render
+    settled.forEach((r, i) => {
+      if (r.status === 'rejected') console.warn(`[podcasts] ${sources[i].name} : ${r.reason?.message || r.reason}`);
+    });
+  }
   const all = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
   all.sort((a, b) => rank(a) - rank(b) || (b.pop || 0) - (a.pop || 0));
   const seen = new Set();
