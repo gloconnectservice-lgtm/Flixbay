@@ -6,61 +6,60 @@ import { assertAllowedUrl } from '../sources/safe.js';
 // Désactive les chaînes clairement mortes ; l'administrateur peut les réactiver.
 const load = async () => (await getSettings().findOne({ _id: 'deadTv' })) || {};
 const save = (set) => getSettings().updateOne({ _id: 'deadTv' }, { $set: set }, { upsert: true });
-const fails = new Map();
-let cursor = 0;
-let total = 0;
-let tick = 0;
 
 export const deadUrls = async () => new Set(((await load()).items || []).map((c) => c.url));
 
 async function isDead(url, source) {
   try {
     await assertAllowedUrl(url, source);
-    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
     await res.body?.cancel();
     return res.status === 404 || res.status === 410;
   } catch (e) {
-    const code = e.cause?.code || e.name;
-    return ['ENOTFOUND', 'ECONNREFUSED', 'TimeoutError'].includes(code);
+    // Une simple lenteur ne suffit pas à désactiver une chaîne
+    return ['ENOTFOUND', 'ECONNREFUSED'].includes(e.cause?.code);
   }
 }
 
+// Analyse complète chaque mercredi (heure du Bénin, UTC+1)
 async function sweep() {
+  const today = new Date(Date.now() + 3600000);
+  if (today.getUTCDay() !== 3) return;
+  const day = today.toISOString().slice(0, 10);
+  if ((await load()).doneDay === day) return;
   const sources = await getSources().find({ enabled: true, type: 'live_tv' }).toArray();
   const all = new Map();
-  for (const s of sources) {
-    const hits = await CONNECTORS.live_tv.search(s, '').catch(() => []);
-    for (const h of hits) if (/^https?:/.test(h.streamUrl || '')) all.set(h.streamUrl, { name: h.title, source: s });
+  for (const source of sources) {
+    const hits = await CONNECTORS.live_tv.search(source, '').catch(() => []);
+    for (const h of hits) {
+      if (/^https?:/.test(h.streamUrl || '')) all.set(h.streamUrl, { url: h.streamUrl, name: h.title, source });
+    }
   }
-  const list = [...all];
-  if (!list.length) return;
-  total = list.length;
-  const batch = list.slice(cursor % list.length, (cursor % list.length) + 20);
-  cursor += 20;
-  const found = [];
-  await Promise.all(batch.map(async ([url, { name, source }]) => {
-    if (!(await isDead(url, source))) return fails.delete(url);
-    fails.set(url, (fails.get(url) || 0) + 1);
-    // Deux échecs à deux passages différents avant de désactiver
-    if (fails.get(url) >= 2) found.push({ url, name });
-  }));
-  // Les chaînes en échec une fois sont retestées tout de suite au passage suivant
-  if (batch.some(([url]) => fails.get(url) === 1)) cursor -= 20;
-  if (!found.length) return;
+  // 25 tests à la fois ; un second essai confirme chaque échec
+  const failing = async (list) => {
+    const out = [];
+    for (let i = 0; i < list.length; i += 25) {
+      await Promise.all(list.slice(i, i + 25).map(async (c) => {
+        if (await isDead(c.url, c.source)) out.push(c);
+      }));
+    }
+    return out;
+  };
+  const found = await failing(await failing([...all.values()]));
   const { items = [], keep = [] } = await load();
   const known = new Set([...items.map((c) => c.url), ...keep]);
-  await save({ items: [...items, ...found.filter((c) => !known.has(c.url))] });
+  const added = found.filter((c) => !known.has(c.url)).map(({ url, name }) => ({ url, name }));
+  await save({ items: [...items, ...added], doneDay: day });
 }
 
 export default async function dead(app) {
   let busy = false;
   const timer = setInterval(async () => {
-    // Premier passage toutes les 2 min, puis toutes les 10 min pour économiser le trafic
-    if (busy || (total && cursor >= total && ++tick % 5)) return;
+    if (busy) return;
     busy = true;
     try { await sweep(); } catch (e) { app.log.warn(e.message); }
     busy = false;
-  }, 2 * 60 * 1000);
+  }, 10 * 60 * 1000);
   timer.unref();
   app.addHook('onClose', async () => clearInterval(timer));
 

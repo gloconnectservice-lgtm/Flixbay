@@ -70,7 +70,16 @@ export default async function sources(app) {
     const kinds = kind === 'podcast' ? ['podcast', 'audio'] : [kind];
     // Section 18+ : jamais mise en cache, pour respecter la plage horaire à la minute près
     if (kind === 'adult') return browseKind(kinds, q);
-    return cached(`browse:v1:${kind}:${q}`, 300, () => browseKind(kinds, q));
+    const key = `browse:v1:${kind}:${q}`;
+    let empty = false;
+    const r = await cached(key, 300, async () => {
+      const x = await browseKind(kinds, q);
+      empty = !x.hits.length;
+      return x;
+    });
+    // Un résultat vide (sources encore en train de charger) n'est gardé que 15 secondes
+    if (empty) await cached(key, 15, async () => r, true);
+    return r;
   });
 
   // ---- Gestion des sources (administrateur uniquement) ----

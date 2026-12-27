@@ -1,3 +1,4 @@
+import { createHash, randomInt } from 'node:crypto';
 import { getUsers } from '../db.js';
 import {
   hashPassword, verifyPassword, signToken, normEmail, requireAuth, requireAdmin
@@ -50,6 +51,74 @@ export default async function account(app) {
     const ok = user && typeof password === 'string' && (await verifyPassword(password, user.passHash));
     if (!ok) return reply.code(401).send({ error: 'E-mail ou mot de passe incorrect.' });
     return { token: signToken(String(user._id)), user: { email: user.email, role: user.role } };
+  });
+
+  // Mot de passe oublié : code à 6 chiffres envoyé par e-mail (Brevo), valable 15 minutes
+  const digest = (v) => createHash('sha256').update(v).digest('hex');
+
+  app.post('/api/auth/forgot', strict, async (req, reply) => {
+    const { BREVO_API_KEY: key, MAIL_SENDER: from } = process.env;
+    if (!key || !from) return reply.code(503).send({ error: 'Envoi d’e-mails non configuré.' });
+    const e = normEmail(req.body?.email);
+    const user = e ? await getUsers().findOne({ email: e }) : null;
+    // Même réponse que le compte existe ou non ; un seul e-mail par minute
+    if (!user || (user.reset && Date.now() - user.reset.sentAt < 60000)) return { ok: true };
+    const code = String(randomInt(1000000)).padStart(6, '0');
+    await getUsers().updateOne({ _id: user._id },
+      { $set: { reset: { hash: digest(code), sentAt: Date.now(), tries: 0 } } });
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sender: { name: 'Flixbay', email: from },
+        to: [{ email: e }],
+        subject: 'Votre code Flixbay',
+        textContent: `Votre code : ${code}\nIl expire dans 15 minutes. Si vous n'avez rien demandé, ignorez ce message.`
+      })
+    });
+    if (!res.ok) req.log.error(`Brevo ${res.status}`);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/reset', strict, async (req, reply) => {
+    const { email, code, password } = req.body || {};
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      return reply.code(400).send({ error: 'Nouveau mot de passe : 8 caractères minimum.' });
+    }
+    const e = normEmail(email);
+    const user = e ? await getUsers().findOne({ email: e }) : null;
+    const r = user?.reset;
+    const valid = r && r.tries < 5 && Date.now() - r.sentAt < 15 * 60000;
+    if (!valid || r.hash !== digest(String(code || ''))) {
+      if (valid) await getUsers().updateOne({ _id: user._id }, { $set: { 'reset.tries': r.tries + 1 } });
+      return reply.code(400).send({ error: 'Code incorrect ou expiré.' });
+    }
+    await getUsers().updateOne({ _id: user._id },
+      { $set: { passHash: await hashPassword(password), reset: null } });
+    return { ok: true };
+  });
+
+  app.post('/api/me/password', { ...strict, preHandler: requireAuth }, async (req, reply) => {
+    const { current, password } = req.body || {};
+    if (typeof current !== 'string' || !(await verifyPassword(current, req.user.passHash))) {
+      return reply.code(400).send({ error: 'Mot de passe actuel incorrect.' });
+    }
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      return reply.code(400).send({ error: 'Nouveau mot de passe : 8 caractères minimum.' });
+    }
+    await getUsers().updateOne({ _id: req.user._id }, { $set: { passHash: await hashPassword(password) } });
+    return { ok: true };
+  });
+
+  // Suppression définitive du compte par son propriétaire
+  app.post('/api/me/delete', { ...strict, preHandler: requireAuth }, async (req, reply) => {
+    const { current } = req.body || {};
+    if (req.user.role === 'admin') return reply.code(400).send({ error: 'Le compte administrateur ne se supprime pas ici.' });
+    if (typeof current !== 'string' || !(await verifyPassword(current, req.user.passHash))) {
+      return reply.code(400).send({ error: 'Mot de passe incorrect.' });
+    }
+    await getUsers().deleteOne({ _id: req.user._id });
+    return { ok: true };
   });
 
   app.get('/api/me', { preHandler: requireAuth }, async (req) => ({
