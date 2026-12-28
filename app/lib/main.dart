@@ -1,3 +1,5 @@
+import 'core/device_id.dart';
+import 'features/subscription/subscription_riverpod.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -38,6 +40,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
   await Hive.openBox('app');
+  await initDeviceId();
   runApp(const ProviderScope(child: MoviebayApp()));
 }
 
@@ -118,11 +121,14 @@ final _router = GoRouter(routes: [
   ),
 ]);
 
-class MoviebayApp extends StatelessWidget {
+class MoviebayApp extends ConsumerWidget {
   const MoviebayApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Abonnement du compte relu sur le serveur à l'ouverture et à chaque connexion
+    ref.watch(subscriptionSyncProvider);
+    return MaterialApp.router(
         title: 'Flixbay',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
@@ -132,7 +138,8 @@ class MoviebayApp extends StatelessWidget {
           Expanded(child: child!),
           const MiniPlayer(),
         ]),
-      );
+    );
+  }
 }
 
 class Shell extends StatefulWidget {
