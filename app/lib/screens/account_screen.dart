@@ -238,6 +238,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         ),
         const SizedBox(height: 24),
         const _PlanCard(),
+        const _DeviceLimitCard(),
         const SizedBox(height: 8),
         // Visible uniquement pour l'administrateur (le serveur contrôle l'accès réel)
         if (s.isAdmin)
@@ -271,6 +272,61 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       ];
 }
 
+
+/// Affiché quand l'abonnement du compte est déjà utilisé sur le nombre maximal d'appareils.
+class _DeviceLimitCard extends ConsumerStatefulWidget {
+  const _DeviceLimitCard();
+  @override
+  ConsumerState<_DeviceLimitCard> createState() => _DeviceLimitCardState();
+}
+
+class _DeviceLimitCardState extends ConsumerState<_DeviceLimitCard> {
+  bool _busy = false;
+
+  Future<void> _reset() async {
+    setState(() => _busy = true);
+    final err = await ref.read(apiProvider).resetDevices();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err == null) ref.invalidate(subscriptionSyncProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(err ?? 'Cet appareil est maintenant l’appareil de votre abonnement.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final msg = ref.watch(deviceLimitProvider);
+    if (msg == null) return const SizedBox.shrink();
+    return Card(
+      color: const Color(0x33E5484D),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.devices_other, color: Colors.orangeAccent, size: 20),
+            SizedBox(width: 8),
+            Text('Limite d’appareils atteinte', style: TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 6),
+          Text(msg, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+          const SizedBox(height: 4),
+          const Text(
+            'Changement de téléphone ? Utilisez cet appareil : les autres seront retirés de l’abonnement (une fois par jour).',
+            style: TextStyle(fontSize: 12, color: Colors.white60),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonal(
+            onPressed: _busy ? null : _reset,
+            child: _busy
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Utiliser cet appareil'),
+          ),
+        ]),
+      ),
+    );
+  }
+}
 
 /// Plan d'abonnement actuel et date d'expiration.
 class _PlanCard extends ConsumerWidget {

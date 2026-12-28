@@ -1,3 +1,4 @@
+import '../features/subscription/access.dart' show previewFreeProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,12 +17,22 @@ class AdminScreen extends ConsumerStatefulWidget {
 class _AdminScreenState extends ConsumerState<AdminScreen> {
   late final Future<bool> _check;
   late Future<List<Map<String, dynamic>>?> _stats;
+  late Future<Map<String, dynamic>?> _traffic;
 
   @override
   void initState() {
     super.initState();
     _check = ref.read(sessionProvider.notifier).adminPing();
     _stats = _loadStats();
+    _traffic = _loadTraffic();
+  }
+
+  Future<Map<String, dynamic>?> _loadTraffic() async {
+    try {
+      return await ref.read(adminApiProvider)?.traffic();
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<List<Map<String, dynamic>>?> _loadStats() async {
@@ -32,10 +43,163 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     }
   }
 
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  /// Comptes qui semblent partagés : liste avec remise à zéro des appareils.
+  Future<void> _showSuspects() async {
+    final api = ref.read(adminApiProvider);
+    if (api == null) return;
+    List<Map<String, dynamic>> list;
+    try {
+      list = List.of(await api.suspects());
+    } on AdminError catch (e) {
+      _snack(e.message);
+      return;
+    } catch (_) {
+      _snack('Connexion impossible.');
+      return;
+    }
+    if (!mounted) return;
+    String when(dynamic iso) {
+      final d = DateTime.tryParse('$iso')?.toLocal();
+      if (d == null) return '';
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(d.day)}/${two(d.month)} à ${two(d.hour)}:${two(d.minute)}';
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('Partage de comptes', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            const Text(
+              'Comptes vus sous trop d’adresses IP en 24 h, ou dont un appareil en trop a été refusé. '
+              'Un client qui change de téléphone peut apparaître ici : réinitialisez-le.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+            if (list.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: Text('Aucun compte suspect pour le moment.')),
+              ),
+            for (final u in list)
+              Card(
+                child: ListTile(
+                  isThreeLine: true,
+                  title: Text('${u['email']}'),
+                  subtitle: Text(
+                    'Plan ${u['plan']} · ${u['devices']} appareil(s) · ${u['ips24h']} IP en 24 h'
+                    '${u['reason'] != null ? '\n${u['reason']}' : ''}'
+                    '${u['blockedAt'] != null ? '\nAppareil refusé le ${when(u['blockedAt'])}' : ''}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      try {
+                        await api.resetDevices('${u['email']}');
+                        setS(() => list.remove(u));
+                      } on AdminError catch (e) {
+                        _snack(e.message);
+                      } catch (_) {
+                        _snack('Connexion impossible.');
+                      }
+                    },
+                    child: const Text('Réinitialiser'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Accorde un abonnement à un compte (paiement confirmé à la main, test, geste commercial).
+  Future<void> _grantPlan() async {
+    final api = ref.read(adminApiProvider);
+    if (api == null) return;
+    final email = TextEditingController();
+    final days = TextEditingController(text: '30');
+    var plan = 'premium';
+    String? error;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Accorder un abonnement'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: const InputDecoration(labelText: 'E-mail du compte'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: plan,
+              decoration: const InputDecoration(labelText: 'Abonnement'),
+              items: const [
+                DropdownMenuItem(value: 'standard', child: Text('Standard')),
+                DropdownMenuItem(value: 'premium', child: Text('Premium (VIP)')),
+                DropdownMenuItem(value: 'free', child: Text('Gratuit (retirer)')),
+              ],
+              onChanged: (v) => setD(() => plan = v ?? plan),
+            ),
+            TextField(
+              controller: days,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Durée en jours'),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(error ?? '', style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+              ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await api.grantPlan(email.text.trim(), plan, int.tryParse(days.text) ?? 30);
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } on AdminError catch (e) {
+                  setD(() => error = e.message);
+                } catch (_) {
+                  setD(() => error = 'Connexion impossible.');
+                }
+              },
+              child: const Text('Valider'),
+            ),
+          ],
+        ),
+      ),
+    );
+    email.dispose();
+    days.dispose();
+    if (ok == true && mounted) {
+      HapticFeedback.mediumImpact();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Abonnement mis à jour')));
+    }
+  }
+
   Future<void> _go(String path) async {
     HapticFeedback.selectionClick();
     await context.push(path);
-    if (mounted) setState(() => _stats = _loadStats());
+    if (mounted) {
+      setState(() {
+        _stats = _loadStats();
+        _traffic = _loadTraffic();
+      });
+    }
   }
 
   @override
@@ -61,7 +225,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               return RefreshIndicator(
                 color: kRed,
                 onRefresh: () async {
-                  setState(() => _stats = _loadStats());
+                  setState(() {
+                    _stats = _loadStats();
+                    _traffic = _loadTraffic();
+                  });
                   await _stats;
                 },
                 child: ListView(
@@ -69,6 +236,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     _Banner(total: total, active: active, bad: bad, loading: st.connectionState != ConnectionState.done),
+                    const SizedBox(height: 12),
+                    FutureBuilder<Map<String, dynamic>?>(
+                      future: _traffic,
+                      builder: (_, t) => t.data == null ? const SizedBox.shrink() : _TrafficCard(t.data!),
+                    ),
                     const SizedBox(height: 16),
                     _ActionTile(
                       index: 0,
@@ -88,6 +260,23 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       subtitle: 'Régler et tester les appels MovieBoxEngine',
                       onTap: () => _go('/admin/engine'),
                     ),
+                    _ActionTile(
+                      index: 2,
+                      icon: Icons.workspace_premium,
+                      color: const Color(0xFFF5A524),
+                      title: 'Accorder un abonnement',
+                      subtitle: 'Donner, prolonger ou retirer un plan à un compte',
+                      onTap: _grantPlan,
+                    ),
+                    _ActionTile(
+                      index: 3,
+                      icon: Icons.devices_other,
+                      color: const Color(0xFF12A594),
+                      title: 'Partage de comptes',
+                      subtitle: 'Comptes vus sous trop d’adresses IP ou d’appareils',
+                      onTap: _showSuspects,
+                    ),
+                    const _PreviewSwitch(),
                     const SizedBox(height: 8),
                     TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: 1),
@@ -127,6 +316,93 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       ),
     );
   }
+}
+
+/// Aperçu administrateur : voir l'appli, et être vu du serveur, comme un compte gratuit.
+class _PreviewSwitch extends ConsumerWidget {
+  const _PreviewSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final on = ref.watch(previewFreeProvider);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        decoration: BoxDecoration(
+          color: kSurface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: on ? Colors.amberAccent : Colors.white10),
+        ),
+        child: SwitchListTile(
+          value: on,
+          onChanged: (v) {
+            HapticFeedback.selectionClick();
+            ref.read(previewFreeProvider.notifier).state = v;
+          },
+          secondary: Icon(Icons.visibility, color: on ? Colors.amberAccent : Colors.white54),
+          title: const Text('Voir comme un utilisateur gratuit', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+            on
+                ? 'Actif : l’appli et le serveur vous traitent comme un compte gratuit. Rouvrez l’écran voulu pour voir l’effet.'
+                : 'Teste les blocages sans changer de compte. Se désactive à chaque redémarrage de l’appli.',
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Trafic réseau consommé ce mois-ci par l'analyse des chaînes, avec son plafond.
+class _TrafficCard extends StatelessWidget {
+  const _TrafficCard(this.t);
+  final Map<String, dynamic> t;
+
+  @override
+  Widget build(BuildContext context) {
+    final used = (t['usedMB'] as num?)?.toDouble() ?? 0;
+    final limit = (t['limitMB'] as num?)?.toDouble() ?? 1;
+    final paused = t['paused'] == true;
+    final ratio = (used / (limit <= 0 ? 1 : limit)).clamp(0.0, 1.0).toDouble();
+    final color = paused ? Colors.redAccent : ratio > .8 ? Colors.orangeAccent : Colors.greenAccent;
+    final by = t['byMB'];
+    final detail = by is Map && by.isNotEmpty
+        ? by.entries.map((e) => '${_label('${e.key}')} ${e.value} Mo').join(' · ')
+        : 'Aucune analyse ce mois-ci';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: paused ? Colors.redAccent : Colors.white10),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.data_usage, size: 18, color: color),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Trafic d’analyse des chaînes', style: TextStyle(fontWeight: FontWeight.w700))),
+          Text('${used.toStringAsFixed(0)} / ${limit.toStringAsFixed(0)} Mo',
+              style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+        ]),
+        const SizedBox(height: 8),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: ratio),
+          duration: const Duration(milliseconds: 700),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, __) => ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(value: v, minHeight: 8, color: color, backgroundColor: Colors.white10),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(paused ? 'Plafond atteint : analyses suspendues jusqu’au mois prochain.' : detail,
+            style: TextStyle(fontSize: 12, color: paused ? Colors.redAccent : Colors.white60)),
+      ]),
+    );
+  }
+
+  static String _label(String k) => k == 'youtube' ? 'YouTube' : k == 'tv' ? 'TV' : k == 'radio' ? 'Radios' : k;
 }
 
 class _Banner extends StatelessWidget {
