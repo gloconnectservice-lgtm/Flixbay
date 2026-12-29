@@ -13,7 +13,7 @@ class ExploreScreen extends StatelessWidget {
     (Icons.smart_display, 'YouTube', '/youtube'),
     (Icons.library_music, 'Musique', '/music'),
     (Icons.theaters, 'PeerTube', '/pt'),
-    (Icons.slow_motion_video, 'Dailymotion', '/dm'),
+    (Icons.slow_motion_video, 'Dailymotion', '/social?n=Dailymotion&u=https%3A%2F%2Fwww.dailymotion.com%2Ffr'),
     (Icons.radio, 'Radio', '/radio'),
     (Icons.live_tv, 'TV en direct', '/tv'),
     (Icons.podcasts, 'Podcasts', '/podcasts'),

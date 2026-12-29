@@ -1,4 +1,5 @@
 import 'ads.dart';
+import 'admin_browser.dart';
 import 'dead_tv.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,13 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Réglages')),
       body: _Punchy(children: [
+        if (ref.watch(sessionProvider)?.isAdmin ?? false)
+          ListTile(
+            leading: const Icon(Icons.public),
+            title: const Text('Sites du Navigateur'),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const AdminBrowserScreen())),
+          ),
         if (ref.watch(sessionProvider)?.isAdmin ?? false)
           ListTile(
             leading: const Icon(Icons.tv_off_outlined),

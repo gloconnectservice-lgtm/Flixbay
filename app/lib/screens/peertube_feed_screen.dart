@@ -87,7 +87,22 @@ class _PeertubeFeedScreenState extends State<PeertubeFeedScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, title: const Text('PeerTube')),
+      appBar: AppBar(backgroundColor: Colors.black, title: const Text('PeerTube'), actions: [
+        IconButton(
+          tooltip: 'Actualiser',
+          icon: const Icon(Icons.refresh),
+          onPressed: () {
+            if (_loading) return;
+            setState(() {
+              _items.clear();
+              _page = 0;
+              _cur = 0;
+              _more = true;
+            });
+            _load();
+          },
+        ),
+      ]),
       body: _items.isEmpty
           ? Center(
               child: _loading

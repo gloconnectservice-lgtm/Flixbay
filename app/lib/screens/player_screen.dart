@@ -43,6 +43,8 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   VideoPlayerController? _video;
   ChewieController? _chewie;
+  final _zoom = TransformationController();
+  final _dim = ValueNotifier<double>(0);
   String? _error;
   String? _detail; // cause technique affichée sous l'erreur (diagnostic)
   bool _started = false; // tap-to-play pour les flux en ligne (économie de data)
@@ -76,6 +78,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           autoPlay: true,
           looping: false,
           allowFullScreen: true,
+          transformationController: _zoom,
+          maxScale: 4,
+          customControls: _GestureControls(video: v, zoom: _zoom, dim: _dim),
         );
       });
     } catch (e) {
@@ -154,7 +159,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
+      // Téléphone à l'horizontale : toute la place va à la vidéo
+      appBar: MediaQuery.orientationOf(context) == Orientation.landscape && ch != null
+          ? null
+          : AppBar(
         backgroundColor: Colors.black,
         title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
@@ -228,4 +236,90 @@ class _TapToPlay extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Commandes habituelles, plus gestes à la VLC : glisser à droite pour le volume,
+/// à gauche pour la luminosité, et un bouton pour remplir l'écran.
+class _GestureControls extends StatefulWidget {
+  const _GestureControls({required this.video, required this.zoom, required this.dim});
+  final VideoPlayerController video;
+  final TransformationController zoom;
+  final ValueNotifier<double> dim;
+
+  @override
+  State<_GestureControls> createState() => _GestureControlsState();
+}
+
+class _GestureControlsState extends State<_GestureControls> {
+  String? _level;
+  bool _right = true;
+
+  void _drag(DragUpdateDetails d) {
+    final step = -d.delta.dy / 200;
+    setState(() {
+      if (_right) {
+        final v = (widget.video.value.volume + step).clamp(0.0, 1.0);
+        widget.video.setVolume(v);
+        _level = 'Volume ${(v * 100).round()} %';
+      } else {
+        widget.dim.value = (widget.dim.value - step).clamp(0.0, 0.85);
+        _level = 'Luminosité ${((1 - widget.dim.value) * 100).round()} %';
+      }
+    });
+  }
+
+  void _fill() {
+    final size = context.size;
+    final ratio = widget.video.value.aspectRatio;
+    if (size == null || size.height == 0 || ratio <= 0) return;
+    if (widget.zoom.value.getMaxScaleOnAxis() > 1.01) {
+      widget.zoom.value = Matrix4.identity();
+      return;
+    }
+    final screen = size.width / size.height;
+    final k = screen > ratio ? screen / ratio : ratio / screen;
+    widget.zoom.value = Matrix4(k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1, 0,
+        size.width * (1 - k) / 2, size.height * (1 - k) / 2, 0, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragStart: (d) =>
+            _right = d.localPosition.dx > (context.size?.width ?? 0) / 2,
+        onVerticalDragUpdate: _drag,
+        onVerticalDragEnd: (_) => setState(() => _level = null),
+        child: Stack(children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ValueListenableBuilder<double>(
+                valueListenable: widget.dim,
+                builder: (_, a, __) => ColoredBox(color: Color.fromRGBO(0, 0, 0, a)),
+              ),
+            ),
+          ),
+          const MaterialControls(),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: IconButton(
+              tooltip: 'Remplir l’écran',
+              icon: const Icon(Icons.zoom_out_map, color: Colors.white),
+              onPressed: _fill,
+            ),
+          ),
+          if (_level != null)
+            Center(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black87,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(_level!, style: const TextStyle(color: Colors.white, fontSize: 18)),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      );
 }

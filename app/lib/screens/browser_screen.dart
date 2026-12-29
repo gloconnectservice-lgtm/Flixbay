@@ -9,7 +9,7 @@ import '../core/downloads.dart';
 import '../core/theme.dart';
 import '../providers/session.dart';
 
-/// Navigateur : logos ajoutés par l'administrateur. L'adresse n'est jamais affichée.
+/// Navigateur : le site principal remplit l'écran, les autres sont des icônes à droite.
 class BrowserScreen extends ConsumerStatefulWidget {
   const BrowserScreen({super.key});
 
@@ -18,106 +18,90 @@ class BrowserScreen extends ConsumerStatefulWidget {
 }
 
 class _BrowserScreenState extends ConsumerState<BrowserScreen> {
-  final Dio _dio = Dio(BaseOptions(baseUrl: apiBaseUrl));
-  List<Map<String, dynamic>> _links = [];
+  List _links = [];
   bool _loading = true;
+  bool _open = true;
+  int _current = 0;
 
   @override
   void initState() {
     super.initState();
-    _call(() => _dio.get('/api/browser'));
+    _load();
   }
 
-  Options get _auth => Options(headers: {
-        'Authorization': 'Bearer ${ref.read(sessionProvider)?.token}'
-      });
-
-  Future<void> _call(Future<Response> Function() request) async {
+  Future<void> _load() async {
     try {
-      final res = await request();
-      _links = (res.data['links'] as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Action impossible. Réessayez.')));
-      }
-    }
+      final res = await Dio(BaseOptions(baseUrl: apiBaseUrl)).get('/api/browser');
+      _links = res.data['links'] as List;
+    } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _add() async {
-    final name = TextEditingController();
-    final url = TextEditingController();
-    final logo = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Ajouter un site'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nom')),
-          TextField(controller: url, decoration: const InputDecoration(labelText: 'Lien https://')),
-          TextField(controller: logo, decoration: const InputDecoration(labelText: 'Lien du logo (image)')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Ajouter')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await _call(() => _dio.post('/api/admin/browser',
-        data: {'name': name.text.trim(), 'url': url.text.trim(), 'logo': logo.text.trim()},
-        options: _auth));
-  }
+  Widget _icon(int i) => GestureDetector(
+        onTap: () => setState(() => _current = i),
+        child: Container(
+          width: 42,
+          height: 42,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: i == _current ? kRed : Colors.transparent, width: 3),
+          ),
+          child: Image.network(_links[i]['logo'] ?? '',
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 24, color: kRed)),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final admin = ref.watch(sessionProvider)?.isAdmin ?? false;
+    if (_loading || _links.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Navigateur')),
+        body: Center(
+          child: _loading
+              ? const CircularProgressIndicator(color: kRed)
+              : const Text('Aucun site pour le moment.'),
+        ),
+      );
+    }
+    final site = _links[_current];
     return Scaffold(
-      appBar: AppBar(title: const Text('Navigateur')),
-      floatingActionButton: admin
-          ? FloatingActionButton(backgroundColor: kRed, onPressed: _add, child: const Icon(Icons.add))
-          : null,
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kRed))
-          : GridView.count(
-              crossAxisCount: 4,
-              padding: const EdgeInsets.all(16),
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              children: [
-                for (final l in _links)
-                  InkWell(
-                    onTap: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => _SitePage(l['name'], l['url']))),
-                    onLongPress: admin
-                        ? () => _call(() => _dio.delete('/api/admin/browser/${l['id']}', options: _auth))
-                        : null,
+      body: SafeArea(
+        child: Stack(children: [
+          Positioned.fill(
+            child: _SitePage('${site['name']}', '${site['url']}', key: ValueKey(site['id'])),
+          ),
+          Positioned(
+            right: 6,
+            top: 70,
+            bottom: 70,
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: Colors.black87),
+                icon: Icon(_open ? Icons.chevron_right : Icons.apps, color: Colors.white),
+                onPressed: () => setState(() => _open = !_open),
+              ),
+              if (_open)
+                Flexible(
+                  child: SingleChildScrollView(
                     child: Column(children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                            color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                        child: Image.network(l['logo'] ?? '',
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 32, color: kRed)),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(l['name'], maxLines: 1, overflow: TextOverflow.ellipsis),
+                      for (var i = 0; i < _links.length; i++) _icon(i),
                     ]),
                   ),
-              ],
-            ),
+                ),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
 
 class _SitePage extends ConsumerStatefulWidget {
-  const _SitePage(this.name, this.url);
+  const _SitePage(this.name, this.url, {super.key});
   final String name;
   final String url;
 
@@ -140,12 +124,26 @@ class _SitePageState extends ConsumerState<_SitePage> {
     return true;
   }
 
-  void _save(String url, String? suggested) {
+  Future<void> _save(String url, String? suggested) async {
     if (!url.startsWith('https://')) return;
-    final name = (suggested ?? 'fichier').replaceAll(RegExp(r'[^\w.\-]'), '_');
+    final raw = suggested ?? Uri.parse(url).pathSegments.last;
+    final ext = RegExp(r'\.\w{2,4}$').firstMatch(raw)?.group(0) ?? '.mp4';
+    // Nom lisible : le titre de la page, sinon le nom proposé par le site
+    var title = (await _c?.getTitle() ?? '').replaceAll(RegExp(r'[\\/:*?"<>|\n\r]'), ' ').trim();
+    if (title.isEmpty) title = raw.replaceAll(RegExp(r'\.\w{2,4}$'), '');
+    if (title.length > 70) title = title.substring(0, 70).trim();
+    // Certains sites refusent le fichier sans les cookies et l'adresse de la page
+    final page = (await _c?.getUrl())?.toString();
+    final cookies = await CookieManager.instance().getCookies(url: WebUri(url));
+    downloadHeaders[url] = {
+      'User-Agent': _ua,
+      if (page != null) 'Referer': page,
+      if (cookies.isNotEmpty) 'Cookie': cookies.map((c) => '${c.name}=${c.value}').join('; '),
+    };
     final stamp = DateTime.now().millisecondsSinceEpoch;
     ref.read(downloadsProvider.notifier).start(DownloadItem(
-        id: 'web_$stamp', title: name, url: url, fileName: '${stamp}_$name'));
+        id: 'web_$stamp', title: '$title$ext', url: url, fileName: '$title ($stamp)$ext'));
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Ajouté aux téléchargements')));
   }
@@ -179,7 +177,8 @@ class _SitePageState extends ConsumerState<_SitePage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: Text(widget.name),
+          toolbarHeight: 44,
+          title: Text(widget.name, style: const TextStyle(fontSize: 16)),
           actions: [
             IconButton(icon: const Icon(Icons.refresh), onPressed: _reload),
           ],
