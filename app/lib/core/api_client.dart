@@ -79,6 +79,16 @@ class ApiClient {
 
   /// Recherche unifiée : catalogue + toutes les sources légales activées.
   /// Parcourt un type de contenu (radio, tv, podcast, comic, webtoon) sans mot-clé.
+  Future<List<Map<String, dynamic>>> tvGroups() async {
+    final j = await _get('/api/tv/groups', {});
+    return (j['groups'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<List<SearchHit>> tvChannels(String id) async {
+    final j = await _get('/api/tv/group/$id', {});
+    return (j['hits'] as List).map((e) => SearchHit.fromJson(e)).toList();
+  }
+
   Future<List<SearchHit>> browse(String kind, [String q = '']) async {
     final j = await _get('/api/browse', {'kind': kind, if (q.isNotEmpty) 'q': q});
     return (j['hits'] as List).map((e) => SearchHit.fromJson(e)).toList();

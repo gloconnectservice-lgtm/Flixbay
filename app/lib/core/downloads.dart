@@ -24,6 +24,9 @@ String fmtMb(int bytes) {
   return '${mb.toStringAsFixed(mb >= 100 ? 0 : 1)} Mo';
 }
 
+/// En-têtes exigés par certains sites (cookies, page d'origine), gardés le temps de la session.
+final downloadHeaders = <String, Map<String, String>>{};
+
 class DownloadItem {
   DownloadItem({
     required this.id,
@@ -408,7 +411,10 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
         cancelToken: token,
         options: Options(
           responseType: ResponseType.stream,
-          headers: offset > 0 ? {'Range': 'bytes=$offset-'} : null,
+          headers: {
+            ...?downloadHeaders[url],
+            if (offset > 0) 'Range': 'bytes=$offset-',
+          },
           validateStatus: (s) => s != null && (s < 400 || s == 416),
         ),
       );
