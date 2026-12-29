@@ -14,7 +14,7 @@ const _networks = <_Net>[
   _Net('Facebook', 'assets/logos/facebook.png', url: 'https://m.facebook.com'),
   _Net('Instagram', 'assets/logos/instagram.png', url: 'https://www.instagram.com'),
   _Net('TikTok', 'assets/logos/tiktok.png', url: 'https://www.tiktok.com'),
-  _Net('Dailymotion', 'assets/logos/dailymotion.png', route: '/dm'),
+  _Net('Dailymotion', 'assets/logos/dailymotion.png', route: '/social?n=Dailymotion&u=https%3A%2F%2Fwww.dailymotion.com%2Ffr'),
 ];
 
 /// Ligne de raccourcis « réseaux » sur l'accueil, à la manière de Vidmate.
