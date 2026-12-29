@@ -20,6 +20,14 @@ export default async function browser(app) {
     return { links };
   });
 
+  // Place le site en tête : il devient le site principal
+  app.post('/api/admin/browser/:id/main', { preHandler: requireAdmin }, async (req) => {
+    const links = await load();
+    links.sort((a, b) => (b.id === req.params.id) - (a.id === req.params.id));
+    await save(links);
+    return { links };
+  });
+
   app.delete('/api/admin/browser/:id', { preHandler: requireAdmin }, async (req) => {
     const links = (await load()).filter((l) => l.id !== req.params.id);
     await save(links);
