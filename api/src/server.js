@@ -22,6 +22,7 @@ import dead from './routes/dead.js';
 import musicFeed from './routes/music_feed.js';
 import peertubeFeed from './routes/peertube_feed.js';
 import homeMix from './routes/home_mix.js';
+import searchSite from './routes/search_site.js';
 
 const app = Fastify({ logger: true });
 
@@ -74,5 +75,6 @@ await app.register(dead);
 await app.register(musicFeed);
 await app.register(peertubeFeed);
 await app.register(homeMix);
+await app.register(searchSite);
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
 
