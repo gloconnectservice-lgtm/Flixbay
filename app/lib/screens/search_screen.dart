@@ -338,8 +338,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ? Center(
                   child: _siteBusy
                       ? const CircularProgressIndicator(color: kRed)
-                      : const Text('Aucun résultat extrait.
-Le site peut encore charger.', textAlign: TextAlign.center),
+                      : const Text(
+                          'Aucun résultat extrait.\nLe site peut encore charger.',
+                          textAlign: TextAlign.center,
+                        ),
                 )
               : ListView.builder(
                   itemCount: _siteResults.length,
