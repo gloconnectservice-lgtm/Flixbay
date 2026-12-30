@@ -19,6 +19,7 @@ import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/admin_search_site.dart';
 import 'screens/settings_screen.dart';
 import 'screens/youtube_screen.dart';
 import 'screens/audio_player_screen.dart';
@@ -53,6 +54,7 @@ final _router = GoRouter(routes: [
   GoRoute(path: '/account', builder: (_, __) => const AccountScreen()),
   GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
   GoRoute(path: '/admin/sources', builder: (_, __) => const AdminSourcesScreen()),
+  GoRoute(path: '/admin/search-site', builder: (_, __) => const AdminSearchSiteScreen()),
   GoRoute(path: '/admin/engine', builder: (_, __) => const AdminEngineScreen()),
   GoRoute(
       path: '/yt/:id',
