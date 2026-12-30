@@ -254,6 +254,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     ),
                     _ActionTile(
                       index: 1,
+                      icon: Icons.travel_explore,
+                      color: const Color(0xFF30A46C),
+                      title: 'Site de la recherche',
+                      subtitle: 'Le site utilisé par la barre de recherche',
+                      onTap: () => _go('/admin/search-site'),
+                    ),
+                    _ActionTile(
+                      index: 1,
                       icon: Icons.settings_ethernet,
                       color: const Color(0xFF3E9BFF),
                       title: 'Moteur MovieBox',

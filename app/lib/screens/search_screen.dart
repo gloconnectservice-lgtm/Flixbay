@@ -1,22 +1,23 @@
-import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../core/config.dart';
 import '../core/downloads.dart';
+import '../core/search_site.dart';
 import '../core/theme.dart';
 import '../features/subscription/access.dart';
 import '../features/subscription/subscription_models.dart';
 import '../models/title.dart';
 import '../providers/data.dart';
+import '../providers/session.dart';
 import '../widgets/poster.dart';
+import 'browser_screen.dart';
 import 'comic_reader_screen.dart';
-
-final searchAllProvider =
-    FutureProvider.family<List<SearchHit>, String>((ref, q) async {
-  return ref.watch(apiProvider).searchAll(q);
-});
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -24,49 +25,349 @@ class SearchScreen extends ConsumerStatefulWidget {
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
+const _scopes = {
+  'radio': ('Radio', Icons.radio),
+  'tv': ('Television', Icons.live_tv),
+  'peertube': ('PeerTube', Icons.movie_outlined),
+  'youtube': ('YouTube', Icons.play_circle_outline),
+  'music': ('Music', Icons.music_note),
+};
+
+const _tabs = {
+  'youtube': 'Hot Videos',
+  'peertube': 'Hot Movies',
+  'music': 'Hot Music',
+  'tv': 'Hot TV',
+  'radio': 'Hot Radio',
+};
+
+final _dio = Dio(BaseOptions(baseUrl: apiBaseUrl));
+
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  Timer? _debounce;
+  final _field = TextEditingController();
+  String? _scope; // null = recherche principale (site configuré)
   String _query = '';
+  String _tab = 'youtube';
+  Map? _site;
+  Map _hot = {};
+  Future<List<SearchHit>>? _results;
+  InAppWebViewController? _web;
+  late final Future<void> _ready;
+  final _speech = SpeechToText();
+  bool _listening = false;
+
+  Options get _auth {
+    final token = ref.read(sessionProvider)?.token;
+    return Options(headers: {if (token != null) 'Authorization': 'Bearer $token'});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ready = _loadSite();
+    _loadHot();
+  }
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _speech.cancel();
+    _field.dispose();
     super.dispose();
   }
 
-  void _onChanged(String v) {
-    _debounce?.cancel();
-    // Attend 500 ms après la dernière frappe pour économiser la data
-    _debounce = Timer(const Duration(milliseconds: 500),
-        () => setState(() => _query = v.trim().toLowerCase()));
+  Future<void> _loadSite() async {
+    try {
+      final r = await _dio.get('/api/search-site');
+      _site = r.data['site'] as Map?;
+    } catch (_) {}
+  }
+
+  Future<void> _loadHot() async {
+    try {
+      final r = await _dio.get('/api/home/mix', options: _auth);
+      if (mounted) setState(() => _hot = r.data as Map);
+    } catch (_) {}
+  }
+
+  Future<List<SearchHit>> _fetch(String q, String? scope) async {
+    if (scope == null) return ref.read(apiProvider).searchAll(q.toLowerCase());
+    if (scope == 'music') {
+      final r = await _dio.get('/api/music/feed', queryParameters: {'q': q});
+      return (r.data['items'] as List)
+          .map((t) => SearchHit(
+                id: 'm:${t['id']}',
+                kind: 'audio',
+                title: '${t['title']} — ${t['artist']}',
+                poster: t['image'] as String?,
+                note: '${t['license']}',
+                free: true,
+                downloadable: true,
+                streamUrl: t['audio'] as String?,
+                files: [
+                  MediaFile.fromJson({'name': '${t['title']}.mp3', 'size': 0, 'url': t['download']})
+                ],
+              ))
+          .toList();
+    }
+    final r = await _dio.get('/api/search/in',
+        queryParameters: {'scope': scope, 'q': q}, options: _auth);
+    return (r.data['hits'] as List).map((e) => SearchHit.fromJson(e)).toList();
+  }
+
+  Future<void> _submit() async {
+    final q = _field.text.trim();
+    if (q.length < 2) return;
+    FocusScope.of(context).unfocus();
+    await _ready;
+    if (!mounted) return;
+    setState(() {
+      _query = q;
+      _web = null;
+      _results = _scope == null && _site != null ? null : _fetch(q, _scope);
+    });
+  }
+
+  void _stopped() {
+    if (mounted) setState(() => _listening = false);
+  }
+
+  /// Recherche vocale : les mots s'écrivent dans la barre, puis la recherche se lance.
+  Future<void> _mic() async {
+    if (_listening) {
+      await _speech.stop();
+      _stopped();
+      return;
+    }
+    final ok = await _speech.initialize(
+      onStatus: (s) {
+        if (s == 'done' || s == 'notListening') _stopped();
+      },
+      onError: (_) => _stopped(),
+    );
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Micro indisponible. Autorisez-le dans les réglages du téléphone.')));
+      return;
+    }
+    setState(() => _listening = true);
+    await _speech.listen(onResult: (r) {
+      if (!mounted) return;
+      _field.text = r.recognizedWords;
+      if (r.finalResult) {
+        _stopped();
+        _submit();
+      }
+    });
+  }
+
+  Future<void> _back() async {
+    if (_web != null && await _web!.canGoBack()) {
+      await _web!.goBack();
+    } else if (_query.isNotEmpty && mounted) {
+      setState(() {
+        _query = '';
+        _web = null;
+        _field.clear();
+      });
+    } else if (mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: TextField(
-          onChanged: _onChanged,
-          decoration: const InputDecoration(
-              hintText: 'Rechercher un film, une série, un titre…',
-              border: InputBorder.none),
+    final showSite = _query.isNotEmpty && _scope == null && _site != null;
+    return PopScope(
+      canPop: _query.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(children: [
+            _bar(),
+            if (_query.isNotEmpty) _chips(compact: true),
+            Expanded(
+              child: _query.isEmpty
+                  ? _home()
+                  : showSite
+                      ? SitePage(
+                          'Recherche',
+                          searchUrlFor(_site!, _query),
+                          key: ValueKey(_query),
+                          bare: true,
+                          scripts: siteScripts(_site!, _query),
+                          onCreated: (c) => _web = c,
+                        )
+                      : _list(),
+            ),
+          ]),
         ),
       ),
-      body: _query.length < 2
-          ? const Center(child: Text('Tapez au moins 2 lettres'))
-          : ref.watch(searchAllProvider(_query)).when(
-                loading: () => const Center(child: CircularProgressIndicator(color: kRed)),
-                error: (_, __) => const Center(child: Text('Recherche impossible')),
-                data: (hits) => hits.isEmpty
-                    ? const Center(child: Text('Aucun résultat'))
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        itemCount: hits.length,
-                        itemBuilder: (_, i) => _HitRow(hits[i]),
-                      ),
-              ),
     );
   }
+
+  Widget _bar() => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
+        child: Row(children: [
+          IconButton(icon: const Icon(Icons.arrow_back_ios_new), onPressed: _back),
+          Expanded(
+            child: TextField(
+              controller: _field,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: 'Movies, TV shows, people',
+                filled: true,
+                fillColor: kSurface,
+                isDense: true,
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: TextButton(
+                    onPressed: _submit,
+                    child: const Text('Search', style: TextStyle(color: Colors.greenAccent))),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Recherche vocale',
+            icon: Icon(_listening ? Icons.stop_circle : Icons.mic,
+                color: _listening ? kRed : null),
+            onPressed: _mic,
+          ),
+        ]),
+      );
+
+  Widget _chips({bool compact = false}) {
+    final chips = [
+      for (final s in _scopes.entries)
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            avatar: Icon(s.value.$2, size: 18),
+            label: Text(s.value.$1),
+            selected: _scope == s.key,
+            showCheckmark: false,
+            selectedColor: kRed,
+            // Toucher de nouveau la puce revient à la recherche principale
+            onSelected: (on) {
+              setState(() => _scope = on ? s.key : null);
+              if (_query.isNotEmpty) _submit();
+            },
+          ),
+        ),
+    ];
+    return compact
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: chips))
+        : Wrap(runSpacing: 4, children: chips);
+  }
+
+  Widget _home() {
+    final items = (_hot[_tab] as List?) ?? const [];
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('🔥 Where do you want to search?',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      _chips(),
+      const SizedBox(height: 16),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final t in _tabs.entries)
+            TextButton(
+              onPressed: () => setState(() => _tab = t.key),
+              child: Text(t.value,
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _tab == t.key ? Colors.white : Colors.white38,
+                      decoration: _tab == t.key ? TextDecoration.underline : null)),
+            ),
+        ]),
+      ),
+      if (items.isEmpty)
+        const Padding(
+            padding: EdgeInsets.all(24), child: Center(child: Text('Rien pour le moment'))),
+      for (var i = 0; i < items.length; i++) _hotRow(i, items[i] as Map),
+    ]);
+  }
+
+  Widget _hotRow(int i, Map m) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        onTap: () => _openHot(m),
+        leading: Stack(children: [
+          SizedBox(
+            width: 60,
+            height: 56,
+            child: m['image'] == null
+                ? const ColoredBox(color: kSurface, child: Icon(Icons.play_arrow))
+                : CachedNetworkImage(
+                    imageUrl: '${m['image']}',
+                    cacheManager: flixbayImageCache,
+                    memCacheWidth: 200,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, __, ___) => const ColoredBox(color: kSurface)),
+          ),
+          Container(
+              color: kRed,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text('${i + 1}', style: const TextStyle(fontSize: 11))),
+        ]),
+        title: Text('${m['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${m['subtitle'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+
+  Future<void> _openHot(Map m) async {
+    final kind = m['kind'];
+    if (kind == 'youtube') {
+      context.push('/yt/${m['ref']}');
+      return;
+    }
+    final need = kind == 'tv'
+        ? ContentType.tv
+        : kind == 'radio'
+            ? ContentType.radio
+            : kind == 'pt'
+                ? ContentType.video
+                : null;
+    if (need != null && !await ensureAccess(context, ref, need)) return;
+    if (!mounted) return;
+    if (m['ref'] == null) {
+      _loadHot();
+      return;
+    }
+    if (kind == 'radio' || kind == 'music') {
+      context.push('/audio', extra: {
+        'title': m['title'],
+        'url': m['ref'],
+        'isLive': kind == 'radio',
+        'subtitle': m['subtitle'],
+      });
+    } else {
+      context.push('/player',
+          extra: {'title': m['title'], 'source': m['ref'], 'local': false, 'poster': m['image']});
+    }
+  }
+
+  Widget _list() => FutureBuilder<List<SearchHit>>(
+        future: _results,
+        builder: (_, s) {
+          if (s.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator(color: kRed));
+          }
+          if (s.hasError) return const Center(child: Text('Recherche impossible'));
+          final hits = s.data ?? const <SearchHit>[];
+          if (hits.isEmpty) return const Center(child: Text('Aucun résultat'));
+          return ListView.builder(
+            itemCount: hits.length,
+            itemBuilder: (_, i) => _HitRow(hits[i]),
+          );
+        },
+      );
 }
 
 class _HitRow extends ConsumerWidget {

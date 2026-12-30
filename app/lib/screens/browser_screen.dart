@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../core/ad_filter.dart';
 import '../core/config.dart';
@@ -72,7 +73,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       body: SafeArea(
         child: Stack(children: [
           Positioned.fill(
-            child: _SitePage('${site['name']}', '${site['url']}', key: ValueKey(site['id'])),
+            child: SitePage('${site['name']}', '${site['url']}', key: ValueKey(site['id'])),
           ),
           Positioned(
             right: 6,
@@ -100,16 +101,53 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   }
 }
 
-class _SitePage extends ConsumerStatefulWidget {
-  const _SitePage(this.name, this.url, {super.key});
+class SitePage extends ConsumerStatefulWidget {
+  const SitePage(this.name, this.url,
+      {super.key, this.bare = false, this.scripts = const [], this.onCreated});
   final String name;
   final String url;
 
+  /// Affichage nu (recherche) : sans barre de titre, site caché tant qu'il n'est pas habillé.
+  final bool bare;
+  final List<UserScript> scripts;
+  final void Function(InAppWebViewController)? onCreated;
+
   @override
-  ConsumerState<_SitePage> createState() => _SitePageState();
+  ConsumerState<SitePage> createState() => SitePageState();
 }
 
-class _SitePageState extends ConsumerState<_SitePage> {
+class SitePageState extends ConsumerState<SitePage> {
+  // Les vraies vérifications (reCAPTCHA, Cloudflare, hCaptcha) ne sont pas touchées
+  static const _antiRobot = r'''
+(function () {
+  var bait = /(click|tap|press|cliquez|appuyez)[^.]{0,40}(allow|autoriser)|(allow|autoriser)[^.]{0,60}(robot|human|humain)/i;
+  var robot = /not a robot|pas un robot|are you (a )?human|verify you are human/i;
+  var real = 'iframe[src*="recaptcha"],iframe[src*="turnstile"],iframe[src*="challenges.cloudflare"],iframe[src*="hcaptcha"],.g-recaptcha,.cf-turnstile,.h-captcha,#challenge-form';
+  var left = false;
+  function clean() {
+    if (!document.body || document.querySelector(real)) return;
+    var text = document.body.innerText || '';
+    if (!left && text.length < 600 && bait.test(text) && history.length > 1) {
+      left = true;
+      history.back();
+      return;
+    }
+    document.querySelectorAll('body *').forEach(function (e) {
+      var st = getComputedStyle(e);
+      if (st.position !== 'fixed' && st.position !== 'absolute') return;
+      if ((parseInt(st.zIndex, 10) || 0) < 10) return;
+      var t = e.innerText || '';
+      if (t.length < 400 && (robot.test(t) || bait.test(t))) {
+        e.remove();
+        document.body.style.overflow = 'auto';
+      }
+    });
+  }
+  clean();
+  var n = 0, id = setInterval(function () { clean(); if (++n > 30) clearInterval(id); }, 1000);
+})();
+''';
+
   static final _file = RegExp(r'\.(mp4|mkv|mov|webm|3gp|mp3|m4a|aac|ogg|wav|jpg|jpeg|png|pdf|zip|apk)$',
       caseSensitive: false);
 
@@ -128,10 +166,61 @@ class _SitePageState extends ConsumerState<_SitePage> {
     if (!url.startsWith('https://')) return;
     final raw = suggested ?? Uri.parse(url).pathSegments.last;
     final ext = RegExp(r'\.\w{2,4}$').firstMatch(raw)?.group(0) ?? '.mp4';
-    // Nom lisible : le titre de la page, sinon le nom proposé par le site
-    var title = (await _c?.getTitle() ?? '').replaceAll(RegExp(r'[\\/:*?"<>|\n\r]'), ' ').trim();
-    if (title.isEmpty) title = raw.replaceAll(RegExp(r'\.\w{2,4}$'), '');
-    if (title.length > 70) title = title.substring(0, 70).trim();
+    // Aperçu automatique : le fichier s'ouvre dans un lecteur avant tout téléchargement
+    if (RegExp(r'^\.(mp4|mkv|mov|webm|3gp|mp3|m4a|aac|ogg|wav)$', caseSensitive: false).hasMatch(ext)) {
+      final jar = await CookieManager.instance().getCookies(url: WebUri(url));
+      final from = (await _c?.getUrl())?.toString();
+      if (!mounted) return;
+      final wanted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _Preview(url, {
+          'User-Agent': _ua,
+          if (from != null) 'Referer': from,
+          if (jar.isNotEmpty) 'Cookie': jar.map((c) => '${c.name}=${c.value}').join('; '),
+        }),
+      );
+      if (wanted != true) return;
+    }
+    // Nom proposé : celui du fichier demandé, sinon le titre affiché sur la page
+    final generic = RegExp(r'^(video|audio|stream|download|file|fichier|videoplayback)?[_\- ]?(\d{3,4}p)?$|^[0-9a-f]{16,}$',
+        caseSensitive: false);
+    String clean(String v) => v
+        .replaceAll(RegExp(r'\.(mp4|mkv|mov|webm|3gp|mp3|m4a|aac|ogg|wav|jpg|jpeg|png|pdf|zip|apk)$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'[\\/:*?"<>|\n\r]'), ' ')
+        .trim();
+    final query = Uri.parse(url).queryParameters;
+    var title = '';
+    for (final v in [query['filename'], query['title'], query['name'], raw]) {
+      final t = clean(v ?? '');
+      if (t.isNotEmpty && !generic.hasMatch(t)) {
+        title = t;
+        break;
+      }
+    }
+    if (title.isEmpty) {
+      final heading = await _c?.evaluateJavascript(
+          source: "(document.querySelector('h1,h2,[class*=title]')||{}).innerText || document.title");
+      title = clean('${heading ?? ''}');
+    }
+    if (title.length > 80) title = title.substring(0, 80).trim();
+    // L'utilisateur confirme ou corrige le nom avant le téléchargement
+    if (!mounted) return;
+    final field = TextEditingController(text: title);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Nom du fichier'),
+        content: TextField(controller: field, autofocus: true, maxLines: 2, minLines: 1),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Télécharger')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    title = clean(field.text);
+    if (title.isEmpty) title = 'Fichier';
     // Certains sites refusent le fichier sans les cookies et l'adresse de la page
     final page = (await _c?.getUrl())?.toString();
     final cookies = await CookieManager.instance().getCookies(url: WebUri(url));
@@ -176,7 +265,7 @@ class _SitePageState extends ConsumerState<_SitePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
+        appBar: widget.bare ? null : AppBar(
           toolbarHeight: 44,
           title: Text(widget.name, style: const TextStyle(fontSize: 16)),
           actions: [
@@ -198,14 +287,29 @@ class _SitePageState extends ConsumerState<_SitePage> {
               contentBlockers: adContentBlockers(),
             ),
             initialUserScripts: UnmodifiableListView<UserScript>([
+              // Faux contrôles « je ne suis pas un robot » : retirés, ou retour à la page d'avant
+              UserScript(
+                source: _antiRobot,
+                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+              ),
               UserScript(
                 source: adBlockScript(),
                 injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
               ),
+              ...widget.scripts,
             ]),
-            onWebViewCreated: (c) => _c = c,
+            onWebViewCreated: (c) {
+              _c = c;
+              widget.onCreated?.call(c);
+            },
             // Aucune nouvelle fenêtre (pop-up) : elles sont toutes refusées
             onCreateWindow: (_, __) async => false,
+            // Aucune boîte de dialogue ni demande d'autorisation venant des pages
+            onJsAlert: (_, __) async => JsAlertResponse(handledByClient: true),
+            onJsConfirm: (_, __) async => JsConfirmResponse(
+                handledByClient: true, action: JsConfirmResponseAction.CANCEL),
+            onPermissionRequest: (_, r) async => PermissionResponse(
+                resources: r.resources, action: PermissionResponseAction.DENY),
             onProgressChanged: (_, p) {
               if (mounted) setState(() => _progress = p / 100);
             },
@@ -234,7 +338,11 @@ class _SitePageState extends ConsumerState<_SitePage> {
               if (_download(url)) return NavigationActionPolicy.CANCEL;
               if (isAdHost(uri.host)) return NavigationActionPolicy.CANCEL;
               // Après le chargement : un autre domaine n'est suivi que si l'utilisateur a touché un lien
-              if (_ready && siteRoot(uri.host) != _root && action.hasGesture != true) {
+              // Changement de site bloqué (fausses vérifications, publicités), sauf depuis un moteur de recherche
+              final current = (await c.getUrl())?.host ?? '';
+              final search = RegExp(r'(duckduckgo|google|bing)\.').hasMatch(current);
+              if (_ready && action.isForMainFrame && siteRoot(uri.host) != _root && !search &&
+                  !url.toLowerCase().contains('download')) {
                 return NavigationActionPolicy.CANCEL;
               }
               return NavigationActionPolicy.ALLOW;
@@ -242,6 +350,14 @@ class _SitePageState extends ConsumerState<_SitePage> {
             onDownloadStartRequest: (_, r) =>
                 _save(r.url.toString(), r.suggestedFilename),
           ),
+          // Recherche : rien du site n'est montré pendant le chargement
+          if (widget.bare && _progress < 1)
+            const Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black,
+                child: Center(child: CircularProgressIndicator(color: kRed)),
+              ),
+            ),
           if (_progress < 1)
             Positioned(
               top: 0,
@@ -274,5 +390,66 @@ class _SitePageState extends ConsumerState<_SitePage> {
               ),
             ),
         ]),
+      );
+}
+
+/// Mini-lecteur d'aperçu avec les boutons Fermer et Télécharger.
+class _Preview extends StatefulWidget {
+  const _Preview(this.url, this.headers);
+  final String url;
+  final Map<String, String> headers;
+
+  @override
+  State<_Preview> createState() => _PreviewState();
+}
+
+class _PreviewState extends State<_Preview> {
+  late final VideoPlayerController _v =
+      VideoPlayerController.networkUrl(Uri.parse(widget.url), httpHeaders: widget.headers);
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _v.initialize().then((_) {
+      if (!mounted) return;
+      _v.play();
+      setState(() {});
+    }).catchError((_) {
+      if (mounted) setState(() => _failed = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _v.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Aperçu'),
+        content: SizedBox(
+          width: 300,
+          child: _failed
+              ? const Text('Aperçu impossible. Vous pouvez quand même télécharger.')
+              : !_v.value.isInitialized
+                  ? const SizedBox(height: 120, child: Center(child: CircularProgressIndicator(color: kRed)))
+                  : Column(mainAxisSize: MainAxisSize.min, children: [
+                      GestureDetector(
+                        onTap: () => setState(() => _v.value.isPlaying ? _v.pause() : _v.play()),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 260),
+                          child: AspectRatio(
+                              aspectRatio: _v.value.aspectRatio, child: VideoPlayer(_v)),
+                        ),
+                      ),
+                      VideoProgressIndicator(_v, allowScrubbing: true),
+                    ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Fermer')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Télécharger')),
+        ],
       );
 }
