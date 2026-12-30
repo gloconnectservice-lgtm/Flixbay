@@ -43,7 +43,7 @@ List<UserScript> siteScripts(Map site, String q) {
   set.call(i, ${jsonEncode(q)});
   i.dispatchEvent(new Event('input', {bubbles: true}));
   var btn = Array.prototype.find.call(document.querySelectorAll('button'), function (b) {
-    return /^(search|rechercher)$/i.test((b.textContent || '').trim());
+    return /^(search|rechercher)\$/i.test((b.textContent || '').trim());
   });
   if (btn) btn.click();
   else if (i.form) { i.form.requestSubmit ? i.form.requestSubmit() : i.form.submit(); }
