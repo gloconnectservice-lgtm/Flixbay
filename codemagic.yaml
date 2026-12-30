@@ -26,6 +26,11 @@ workflows:
               s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
           if 'WRITE_EXTERNAL_STORAGE' not in s:
               s = s.replace('<application', '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>\n    <application', 1)
+          # Recherche vocale : micro et service de reconnaissance du téléphone
+          if 'RECORD_AUDIO' not in s:
+              s = s.replace('<application', '<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application', 1)
+          if 'android.speech.RecognitionService' not in s:
+              s = s.replace('<application', '<queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>\n    <application', 1)
           s = re.sub(r'android:label="[^"]*"', 'android:label="Flixbay"', s, count=1)
           # Autorise les liens http (non chiffrés) ajoutés comme sources par l'administrateur
           if 'usesCleartextTraffic' not in s:
