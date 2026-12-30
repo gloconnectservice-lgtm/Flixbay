@@ -127,6 +127,11 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
   ));
 
   static List<DownloadItem> _load() {
+    // Cookies et page d'origine retrouvés après une fermeture, pour pouvoir reprendre
+    final saved = _box.get('dlHeaders');
+    if (saved is Map) {
+      saved.forEach((k, v) => downloadHeaders['$k'] = Map<String, String>.from(v as Map));
+    }
     final raw = _box.get('downloads');
     if (raw is! List) return [];
     return raw.whereType<Map>().map((m) {
@@ -139,7 +144,14 @@ class DownloadsNotifier extends StateNotifier<List<DownloadItem>> {
     }).toList();
   }
 
-  void _save() => _box.put('downloads', state.map((e) => e.toMap()).toList());
+  void _save() {
+    _box.put('downloads', state.map((e) => e.toMap()).toList());
+    final urls = state.map((e) => e.url).toSet();
+    _box.put('dlHeaders', {
+      for (final e in downloadHeaders.entries)
+        if (urls.contains(e.key)) e.key: e.value
+    });
+  }
 
   void _patch(String id, DownloadItem Function(DownloadItem) f) {
     state = [for (final e in state) e.id == id ? f(e) : e];
