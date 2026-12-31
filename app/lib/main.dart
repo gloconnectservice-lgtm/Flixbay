@@ -1,3 +1,5 @@
+import 'screens/feuilletons_screen.dart';
+import 'screens/soon_screen.dart';
 import 'core/device_id.dart';
 import 'features/subscription/subscription_riverpod.dart';
 import 'package:flutter/material.dart';
@@ -26,9 +28,7 @@ import 'screens/audio_player_screen.dart';
 import 'screens/browser_screen.dart';
 import 'screens/radio_screen.dart';
 import 'screens/tv_screen.dart';
-import 'screens/series_screen.dart';
 import 'screens/podcasts_screen.dart';
-import 'screens/comics_hub_screen.dart';
 import 'screens/comic_reader_screen.dart';
 import 'screens/reader_screen.dart';
 import 'screens/youtube_feed_screen.dart';
@@ -70,9 +70,9 @@ final _router = GoRouter(routes: [
           name: state.uri.queryParameters['n'] ?? '',
           url: state.uri.queryParameters['u'] ?? '')),
   GoRoute(path: '/tv', builder: (_, __) => const TvScreen()),
-  GoRoute(path: '/series', builder: (_, __) => const SeriesScreen()),
+  GoRoute(path: '/series', builder: (_, __) => const FeuilletonsScreen()),
   GoRoute(path: '/podcasts', builder: (_, __) => const PodcastsScreen()),
-  GoRoute(path: '/comics', builder: (_, __) => const ComicsHubScreen()),
+  GoRoute(path: '/comics', builder: (_, __) => const SoonScreen()),
   GoRoute(
     path: '/paywall',
     builder: (_, state) => PaywallScreen(lockedContent: state.extra is ContentType ? state.extra as ContentType : null),
