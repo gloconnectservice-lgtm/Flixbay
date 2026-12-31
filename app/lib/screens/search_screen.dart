@@ -56,15 +56,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _speech = SpeechToText();
   bool _listening = false;
 
-  // Pilotage du site de recherche : résultats / épisodes réorganisés côté Flutter
-  List<Map> _siteResults = [];
-  List<Map> _siteEpisodes = [];
-  String? _sitePageTitle;
-  String? _mediaUrl;
-  String? _mediaName;
-  bool _siteBusy = false;
-  int? _selectedResult;
-
   Options get _auth {
     final token = ref.read(sessionProvider)?.token;
     return Options(headers: {if (token != null) 'Authorization': 'Bearer $token'});
@@ -132,13 +123,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     setState(() {
       _query = q;
       _web = null;
-      _siteResults = [];
-      _siteEpisodes = [];
-      _sitePageTitle = null;
-      _mediaUrl = null;
-      _mediaName = null;
-      _selectedResult = null;
-      _siteBusy = _scope == null && _site != null;
       _results = _scope == null && _site != null ? null : _fetch(q, _scope);
     });
   }
@@ -217,163 +201,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
-  void _onSiteReport(Map report) {
-    if (!mounted) return;
-    final results = (report['results'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() ?? [];
-    final episodes = (report['episodes'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() ?? [];
-    setState(() {
-      if (results.isNotEmpty) _siteResults = results;
-      if (episodes.isNotEmpty) _siteEpisodes = episodes;
-      final t = report['title'];
-      if (t is String && t.isNotEmpty) _sitePageTitle = t;
-      _siteBusy = false;
-    });
-  }
-
-  void _onSiteMedia(String url, String? name) {
-    if (!mounted) return;
-    if (url == _mediaUrl) return;
-    setState(() {
-      _mediaUrl = url;
-      _mediaName = name ?? _mediaName;
-      _siteBusy = false;
-    });
-  }
-
-  Future<void> _clickResult(int i) async {
-    setState(() {
-      _selectedResult = i;
-      _siteEpisodes = [];
-      _mediaUrl = null;
-      _siteBusy = true;
-    });
-    await _web?.evaluateJavascript(source: 'window.fbClickResult && window.fbClickResult($i)');
-  }
-
-  Future<void> _clickEpisode(int n) async {
-    setState(() {
-      _mediaUrl = null;
-      _siteBusy = true;
-    });
-    await _web?.evaluateJavascript(source: 'window.fbClickEpisode && window.fbClickEpisode($n)');
-  }
-
-  void _openMedia() {
-    final url = _mediaUrl;
-    if (url == null) return;
-    final title = _mediaName ?? _sitePageTitle ?? _query;
-    context.push('/player', extra: {
-      'title': title,
-      'source': url,
-      'local': false,
-      'poster': null,
-    });
-  }
-
+  /// Site de recherche affiché tel quel, exactement comme dans l'aperçu de l'administrateur :
+  /// liste des résultats du site, choix de la qualité et des sous-titres, puis lecteur avec
+  /// bouton de téléchargement. Tout cela est géré par SitePage (même écran que le test).
   Widget _siteSearch() {
     final site = _site!;
-    return Stack(children: [
-      // Site caché : extraction + clics JS
-      SitePage(
-        'Recherche',
-        searchUrlFor(site, _query),
-        key: ValueKey('ctrl_$_query'),
-        bare: true,
-        hidden: true,
-        control: true,
-        scripts: siteScripts(site, _query),
-        onCreated: (c) => _web = c,
-        onReport: _onSiteReport,
-        onMedia: _onSiteMedia,
-      ),
-      Column(children: [
-        if (_siteBusy)
-          const LinearProgressIndicator(minHeight: 2, color: kRed),
-        if (_mediaUrl != null)
-          Material(
-            color: kSurface,
-            child: ListTile(
-              leading: const Icon(Icons.play_circle_fill, color: kRed, size: 36),
-              title: Text(_mediaName ?? _sitePageTitle ?? 'Lire', maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: const Text('Ouvrir dans le lecteur Flixbay'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _openMedia,
-            ),
-          ),
-        if (_siteEpisodes.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _sitePageTitle == null ? 'Épisodes' : 'Épisodes — $_sitePageTitle',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 44,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: _siteEpisodes.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                final e = _siteEpisodes[i];
-                final n = e['n'] is int ? e['n'] as int : int.tryParse('${e['n']}') ?? (i + 1);
-                final label = '${e['label'] ?? n}';
-                return ActionChip(
-                  label: Text('$n', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  avatar: const Icon(Icons.play_arrow, size: 18),
-                  onPressed: () => _clickEpisode(n),
-                  tooltip: label,
-                );
-              },
-            ),
-          ),
-          const Divider(height: 1),
-        ],
-        Expanded(
-          child: _siteResults.isEmpty
-              ? Center(
-                  child: _siteBusy
-                      ? const CircularProgressIndicator(color: kRed)
-                      : const Text(
-                          'Aucun résultat extrait.\nLe site peut encore charger.',
-                          textAlign: TextAlign.center,
-                        ),
-                )
-              : ListView.builder(
-                  itemCount: _siteResults.length,
-                  itemBuilder: (_, i) {
-                    final r = _siteResults[i];
-                    final title = '${r['title'] ?? ''}';
-                    final poster = r['poster'] as String?;
-                    final selected = _selectedResult == i;
-                    return ListTile(
-                      selected: selected,
-                      selectedTileColor: kRed.withValues(alpha: 0.15),
-                      leading: poster == null || poster.isEmpty
-                          ? const SizedBox(width: 48, height: 64, child: ColoredBox(color: kSurface, child: Icon(Icons.movie)))
-                          : ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: CachedNetworkImage(
-                                imageUrl: poster,
-                                width: 48,
-                                height: 64,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => const SizedBox(width: 48, height: 64, child: ColoredBox(color: kSurface)),
-                              ),
-                            ),
-                      title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _clickResult(i),
-                    );
-                  },
-                ),
-        ),
-      ]),
-    ]);
+    return SitePage(
+      'Recherche',
+      searchUrlFor(site, _query),
+      key: ValueKey('site_$_query'),
+      bare: true,
+      scripts: siteScripts(site, _query),
+      onCreated: (c) => _web = c,
+    );
   }
 
   Widget _bar() => Padding(
