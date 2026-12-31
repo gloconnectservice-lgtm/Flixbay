@@ -15,7 +15,11 @@ class PreviewPage extends StatefulWidget {
   State<PreviewPage> createState() => _PreviewPageState();
 }
 
-class _PreviewPageState extends State<PreviewPage> {
+class _PreviewPageState extends State<PreviewPage> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 800))
+    ..repeat(reverse: true);
+
   late final VideoPlayerController _v =
       VideoPlayerController.networkUrl(Uri.parse(widget.url), httpHeaders: widget.headers);
   bool _failed = false;
@@ -49,6 +53,7 @@ class _PreviewPageState extends State<PreviewPage> {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
+    _pulse.dispose();
     _v.dispose();
     super.dispose();
   }
@@ -131,8 +136,41 @@ class _PreviewPageState extends State<PreviewPage> {
                 ),
           body: SafeArea(
             child: Column(children: [
-              Expanded(child: _screen()),
+              if (_full || !_v.value.isInitialized)
+                Expanded(child: _screen())
+              else ...[
+                const Spacer(),
+                // Flexible : pas de débordement quand le téléphone est à l'horizontale
+                Flexible(
+                  flex: 8,
+                  child: AspectRatio(
+                      aspectRatio: _v.value.aspectRatio < .9 ? .9 : _v.value.aspectRatio,
+                      child: _screen()),
+                ),
+              ],
+              // Flèche sous l'écran, boutons, puis barre de lecture tout en bas
+              if (!_full)
+                ScaleTransition(
+                  scale: Tween(begin: .85, end: 1.2).animate(_pulse),
+                  child: IconButton(
+                    tooltip: 'Télécharger',
+                    iconSize: 40,
+                    icon: const Icon(Icons.download_rounded, color: kRed),
+                    onPressed: () => Navigator.pop(context, true),
+                  ),
+                ),
+              if (!_full && _v.value.isInitialized) const Spacer(),
               if (_v.value.isInitialized) ...[
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  _skip(Icons.replay_10, -10),
+                  IconButton(
+                    iconSize: 40,
+                    icon: Icon(_v.value.isPlaying ? Icons.pause : Icons.play_arrow,
+                        color: Colors.white),
+                    onPressed: _toggle,
+                  ),
+                  _skip(Icons.forward_10, 10),
+                ]),
                 Row(children: [
                   const SizedBox(width: 12),
                   Text(_time(_v.value.position), style: const TextStyle(fontSize: 12)),
@@ -148,25 +186,7 @@ class _PreviewPageState extends State<PreviewPage> {
                     onPressed: () => _setFull(!_full),
                   ),
                 ]),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  _skip(Icons.replay_10, -10),
-                  IconButton(
-                    iconSize: 40,
-                    icon: Icon(_v.value.isPlaying ? Icons.pause : Icons.play_arrow,
-                        color: Colors.white),
-                    onPressed: _toggle,
-                  ),
-                  _skip(Icons.forward_10, 10),
-                ]),
               ],
-              // La flèche reste sous le lecteur
-              if (!_full)
-                IconButton(
-                  tooltip: 'Télécharger',
-                  iconSize: 36,
-                  icon: const Icon(Icons.download_rounded, color: kRed),
-                  onPressed: () => Navigator.pop(context, true),
-                ),
             ]),
           ),
         ),

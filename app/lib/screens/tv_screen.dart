@@ -1,3 +1,4 @@
+import 'official_channels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -129,6 +130,7 @@ class _TvBodyState extends ConsumerState<_TvBody> {
                 SizedBox(
                   width: 128,
                   child: ListView(children: [
+                    _group(const {'id': 'official', 'name': 'Chaînes officielles', 'country': null}, selected),
                     _title('PAYS'),
                     for (final g in countries) _group(g, selected),
                     _title('CATÉGORIES'),
@@ -136,7 +138,8 @@ class _TvBodyState extends ConsumerState<_TvBody> {
                   ]),
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: _channels(selected)),
+                Expanded(
+                    child: selected == 'official' ? const OfficialChannels() : _channels(selected)),
               ]),
             ),
           ]);
