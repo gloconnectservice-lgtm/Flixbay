@@ -1,9 +1,8 @@
+import 'media_preview.dart';
 import 'dart:collection';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:video_player/video_player.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../core/ad_filter.dart';
 import '../core/config.dart';
@@ -187,6 +186,29 @@ class SitePageState extends ConsumerState<SitePage> {
     return true;
   }
 
+  Future<String?> _serverName(String url) async {
+    try {
+      final token = CancelToken();
+      final cookies = await CookieManager.instance().getCookies(url: WebUri(url));
+      final page = (await _c?.getUrl())?.toString();
+      final res = await Dio().get<ResponseBody>(url,
+          cancelToken: token,
+          options: Options(responseType: ResponseType.stream, receiveTimeout: const Duration(seconds: 8), headers: {
+            'User-Agent': _ua,
+            'Range': 'bytes=0-0',
+            if (page != null) 'Referer': page,
+            if (cookies.isNotEmpty) 'Cookie': cookies.map((c) => '${c.name}=${c.value}').join('; '),
+          })).timeout(const Duration(seconds: 8));
+      final header = res.headers.value('content-disposition') ?? '';
+      token.cancel();
+      final encoded = RegExp(r"filename\*=UTF-8''([^;]+)", caseSensitive: false).firstMatch(header);
+      if (encoded != null) return Uri.decodeComponent(encoded.group(1)!);
+      return RegExp(r'filename="?([^";]+)', caseSensitive: false).firstMatch(header)?.group(1);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _save(String url, String? suggested) async {
     if (!url.startsWith('https://')) return;
     final raw = suggested ?? Uri.parse(url).pathSegments.last;
@@ -196,15 +218,14 @@ class SitePageState extends ConsumerState<SitePage> {
       final jar = await CookieManager.instance().getCookies(url: WebUri(url));
       final from = (await _c?.getUrl())?.toString();
       if (!mounted) return;
-      final wanted = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _Preview(url, {
+      final wanted = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PreviewPage(url, '', {
           'User-Agent': _ua,
           if (from != null) 'Referer': from,
           if (jar.isNotEmpty) 'Cookie': jar.map((c) => '${c.name}=${c.value}').join('; '),
         }),
-      );
+      ));
       if (wanted != true) return;
     }
     // Nom proposé : celui du fichier demandé, sinon le titre affiché sur la page
@@ -216,7 +237,9 @@ class SitePageState extends ConsumerState<SitePage> {
         .trim();
     final query = Uri.parse(url).queryParameters;
     var title = '';
-    for (final v in [suggested, query['filename'], query['title'], query['name'], raw]) {
+    // Nom annoncé par le serveur du fichier (Content-Disposition), prioritaire
+    final real = await _serverName(url);
+    for (final v in [real, suggested, query['filename'], query['title'], query['name'], raw]) {
       final t = clean(v ?? '');
       if (t.isNotEmpty && !generic.hasMatch(t)) {
         title = t;
@@ -225,7 +248,16 @@ class SitePageState extends ConsumerState<SitePage> {
     }
     if (title.isEmpty) {
       final heading = await _c?.evaluateJavascript(
-          source: "(document.querySelector('h1,h2,[class*=title]')||{}).innerText || document.title");
+          source: r'''(function () {
+  var skip = /(extension|updated|install|download|t[eé]l[eé]charger|subscribe|notification|vpn|chrome|app store)/i;
+  var best = '', size = 0;
+  document.querySelectorAll('h1,h2,h3,h4,[class*=title]').forEach(function (e) {
+    var t = (e.innerText || '').split('\n')[0].trim();
+    var s = parseFloat(getComputedStyle(e).fontSize) || 0;
+    if (t.length > 1 && t.length < 120 && !skip.test(t) && e.getBoundingClientRect().width > 0 && s > size) { size = s; best = t; }
+  });
+  return best || document.title;
+})()''');
       title = clean('${heading ?? ''}');
     }
     if (title.length > 80) title = title.substring(0, 80).trim();
@@ -439,107 +471,4 @@ class SitePageState extends ConsumerState<SitePage> {
     }
     return page;
   }
-}
-
-/// Lecteur plein format : flèche de téléchargement sous la vidéo, plein écran à la demande.
-class _Preview extends StatefulWidget {
-  const _Preview(this.url, this.headers);
-  final String url;
-  final Map<String, String> headers;
-
-  @override
-  State<_Preview> createState() => _PreviewState();
-}
-
-class _PreviewState extends State<_Preview> {
-  static const _darkRed = Color(0xFF8B0000);
-  late final VideoPlayerController _v =
-      VideoPlayerController.networkUrl(Uri.parse(widget.url), httpHeaders: widget.headers);
-  bool _failed = false;
-  bool _full = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _v.initialize().then((_) {
-      if (!mounted) return;
-      _v.play();
-      setState(() {});
-    }).catchError((_) {
-      if (mounted) setState(() => _failed = true);
-    });
-  }
-
-  void _setFull(bool full) {
-    setState(() => _full = full);
-    SystemChrome.setEnabledSystemUIMode(full ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
-    SystemChrome.setPreferredOrientations(full
-        ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-        : DeviceOrientation.values);
-  }
-
-  @override
-  void dispose() {
-    if (_full) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    }
-    _v.dispose();
-    super.dispose();
-  }
-
-  Widget _video() {
-    if (_failed) {
-      return const Center(child: Text('Lecture impossible. Vous pouvez quand même télécharger.'));
-    }
-    if (!_v.value.isInitialized) {
-      return const Center(child: CircularProgressIndicator(color: kRed));
-    }
-    return GestureDetector(
-      onTap: () => setState(() => _v.value.isPlaying ? _v.pause() : _v.play()),
-      child: Center(
-        child: AspectRatio(aspectRatio: _v.value.aspectRatio, child: VideoPlayer(_v)),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: !_full,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _full) _setFull(false);
-        },
-        child: Dialog.fullscreen(
-          backgroundColor: Colors.black,
-          child: SafeArea(
-            child: Column(children: [
-              if (!_full)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    tooltip: 'Fermer',
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    onPressed: () => Navigator.pop(context, false),
-                  ),
-                ),
-              Expanded(child: _video()),
-              if (_v.value.isInitialized) VideoProgressIndicator(_v, allowScrubbing: true),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                IconButton(
-                  tooltip: _full ? 'Quitter le plein écran' : 'Plein écran',
-                  icon: Icon(_full ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white),
-                  onPressed: () => _setFull(!_full),
-                ),
-                if (!_full)
-                  IconButton(
-                    tooltip: 'Télécharger',
-                    iconSize: 32,
-                    icon: const Icon(Icons.download_rounded, color: _darkRed),
-                    onPressed: () => Navigator.pop(context, true),
-                  ),
-              ]),
-            ]),
-          ),
-        ),
-      );
 }

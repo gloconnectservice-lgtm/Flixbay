@@ -1,3 +1,4 @@
+import 'open_feed.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,6 +65,7 @@ class _State extends ConsumerState<AdminSearchSiteScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Site de la recherche')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
+          const OpenFeedField(),
           _input(_url, 'Lien du site (https://)',
               'Idéal : le lien d’une recherche, avec {q} à la place du mot. Ex. https://site.com/search?q={q}'),
           _input(_hide, 'Éléments à masquer', 'Sélecteurs CSS séparés par des virgules'),

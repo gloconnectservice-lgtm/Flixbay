@@ -1,3 +1,5 @@
+import 'archive_results.dart';
+import 'open_feed.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -192,7 +194,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               child: _query.isEmpty
                   ? _home()
                   : showSite
-                      ? _siteSearch()
+                      ? FeedGate(
+                          query: _query,
+                          child: '${_site!['url']}'.contains('archive.org')
+                              ? ArchiveResults(
+                                  key: ValueKey(_query), site: '${_site!['url']}', query: _query)
+                              : _siteSearch())
                       : _list(),
             ),
           ]),

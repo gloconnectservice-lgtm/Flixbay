@@ -1,3 +1,4 @@
+import 'tv_effects.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -193,50 +194,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ]),
               )
             : !_started
-                ? _TapToPlay(poster: widget.poster, onTap: _start)
+                ? TvTuner(onTap: _start)
                 : ch == null
-                    ? const CircularProgressIndicator(color: kRed)
-                    : Chewie(controller: ch),
+                    ? const TvTuner()
+                    : TvOpen(child: Chewie(controller: ch)),
       ),
     );
   }
 }
 
-/// Écran d'attente avant le lancement d'un flux en ligne : affiche l'affiche
-/// du titre en fond flouté et un bouton lecture, pour ne charger la vidéo
-/// qu'une fois l'utilisateur prêt (cohérent avec le mode éco-data de l'appli).
-class _TapToPlay extends StatelessWidget {
-  const _TapToPlay({required this.onTap, this.poster});
-  final VoidCallback onTap;
-  final String? poster;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Stack(fit: StackFit.expand, children: [
-        if (poster != null)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: CachedNetworkImage(
-              imageUrl: poster!,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => const SizedBox.shrink(),
-            ),
-          ),
-        Container(color: Colors.black54),
-        Center(
-          child: Container(
-            width: 84,
-            height: 84,
-            decoration: const BoxDecoration(color: kRed, shape: BoxShape.circle),
-            child: const Icon(Icons.play_arrow, color: Colors.white, size: 44),
-          ),
-        ),
-      ]),
-    );
-  }
-}
 
 /// Commandes habituelles, plus gestes à la VLC : glisser à droite pour le volume,
 /// à gauche pour la luminosité, et un bouton pour remplir l'écran.
