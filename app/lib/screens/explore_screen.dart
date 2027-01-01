@@ -19,6 +19,7 @@ class ExploreScreen extends StatelessWidget {
     (Icons.podcasts, 'Podcasts', '/podcasts'),
     (Icons.menu_book_outlined, 'BD et mangas', '/comics'),
     (Icons.movie_filter, 'Feuilletons', '/series'),
+    (Icons.video_library, 'Vidéos libres', '/libre'),
   ];
 
   static const _colors = <List<Color>>[

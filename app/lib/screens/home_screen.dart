@@ -1,3 +1,4 @@
+import 'shorts.dart';
 import 'ads.dart';
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -191,6 +192,7 @@ class HomeScreen extends ConsumerWidget {
 
             return ListView(padding: EdgeInsets.zero, children: [
               if (banner.isNotEmpty) AdSlot(child: _Banner(banner)),
+              const ShortsRow(),
               const SocialRow(),
               if (warn)
                 Container(

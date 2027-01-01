@@ -287,17 +287,22 @@ class SitePageState extends ConsumerState<SitePage> {
   double _progress = 0;
   bool _failed = false;
 
-  /// Quatre secondes après le chargement : si la page ne contient rien, on le dit et on propose une solution.
+  /// Les sites modernes s'affichent lentement : on ne parle de page vide qu'après 30 secondes,
+  /// et le message disparaît dès que le contenu arrive.
   Future<void> _checkBlank(InAppWebViewController c) async {
-    await Future.delayed(const Duration(seconds: 4));
-    if (!mounted) return;
-    try {
-      final n = await c.evaluateJavascript(
-        source:
-            "document.body ? (document.body.innerText.trim().length + document.images.length + document.querySelectorAll('video,canvas,iframe').length) : 0",
-      );
-      if (mounted && n is num && n == 0) setState(() => _failed = true);
-    } catch (_) {}
+    for (var i = 0; i < 30; i++) {
+      await Future.delayed(const Duration(seconds: 3));
+      if (!mounted) return;
+      try {
+        final n = await c.evaluateJavascript(
+            source: "document.body ? document.body.innerText.trim().length + document.body.querySelectorAll('img,video,canvas,iframe,svg,input').length : 0");
+        if (n is num && n > 0) {
+          if (_failed) setState(() => _failed = false);
+          return;
+        }
+        if (i == 9) setState(() => _failed = true);
+      } catch (_) {}
+    }
   }
 
   void _reload() {
@@ -373,8 +378,9 @@ class SitePageState extends ConsumerState<SitePage> {
               if (mounted) setState(() => _progress = p / 100);
             },
             onReceivedError: (_, request, error) {
-              if (request.isForMainFrame == false) return;
-              if (mounted) setState(() => _failed = true);
+              // Une navigation annulée ou un élément secondaire n'est pas une page en échec
+              if (request.isForMainFrame != true || '${error.type}'.contains('CANCEL')) return;
+              if (mounted && !_ready) setState(() => _failed = true);
             },
             onLoadStop: (c, __) async {
               _ready = true;
@@ -409,7 +415,7 @@ class SitePageState extends ConsumerState<SitePage> {
                 if (_download(url)) return NavigationActionPolicy.CANCEL;
                 return NavigationActionPolicy.ALLOW;
               }
-              if (_ready && action.isForMainFrame && siteRoot(uri.host) != _root && !search &&
+              if (_ready && action.isForMainFrame && action.isRedirect != true && siteRoot(uri.host) != _root && !search &&
                   !url.toLowerCase().contains('download')) {
                 return NavigationActionPolicy.CANCEL;
               }
