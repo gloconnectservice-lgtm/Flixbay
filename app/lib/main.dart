@@ -1,5 +1,6 @@
+import 'screens/manga_screen.dart';
+import 'screens/libre_screen.dart';
 import 'screens/feuilletons_screen.dart';
-import 'screens/soon_screen.dart';
 import 'core/device_id.dart';
 import 'features/subscription/subscription_riverpod.dart';
 import 'package:flutter/material.dart';
@@ -70,9 +71,10 @@ final _router = GoRouter(routes: [
           name: state.uri.queryParameters['n'] ?? '',
           url: state.uri.queryParameters['u'] ?? '')),
   GoRoute(path: '/tv', builder: (_, __) => const TvScreen()),
+  GoRoute(path: '/libre', builder: (_, __) => const LibreScreen()),
   GoRoute(path: '/series', builder: (_, __) => const FeuilletonsScreen()),
   GoRoute(path: '/podcasts', builder: (_, __) => const PodcastsScreen()),
-  GoRoute(path: '/comics', builder: (_, __) => const SoonScreen()),
+  GoRoute(path: '/comics', builder: (_, __) => const MangaGate()),
   GoRoute(
     path: '/paywall',
     builder: (_, state) => PaywallScreen(lockedContent: state.extra is ContentType ? state.extra as ContentType : null),
